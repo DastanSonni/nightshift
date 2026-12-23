@@ -9,7 +9,8 @@ A 3D street racing game that runs in the browser. Three tracks, four cars, one l
 | | |
 |---|---|
 | ![Main menu](docs/menu.jpg) | ![Mountain Touge](docs/touge.jpg) |
-| ![Drifting in the Industrial District](docs/drift.jpg) | ![Garage](docs/garage.jpg) |
+| ![Drifting in the Industrial District](docs/drift.jpg) | ![Race results](docs/results.jpg) |
+| ![Garage](docs/garage.jpg) | |
 
 Every car, building, texture, sound and piece of music is generated in code. The only files loaded are two open-source fonts.
 

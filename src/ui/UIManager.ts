@@ -6,6 +6,23 @@ export interface Screen { el: HTMLElement; /** Escape or gamepad B. */ back?: ()
 
 const ARROWS: Record<string, 'up' | 'down' | 'left' | 'right' | undefined> = { ArrowUp: 'up', ArrowDown: 'down', ArrowLeft: 'left', ArrowRight: 'right' };
 
+/** Steppers and sliders use left and right for their own value. */
+const takes = (e: HTMLElement) => e.dataset.step !== undefined || (e instanceof HTMLInputElement && e.type === 'range');
+
+/** @param level only what stands on the same line; otherwise a row above can lie closer than the next button along */
+export function closest(from: HTMLElement, items: HTMLElement[], vertical: boolean, sign: number, level: boolean): HTMLElement | null {
+  const a = from.getBoundingClientRect(), ax = a.left + a.width / 2, ay = a.top + a.height / 2;
+  let best: HTMLElement | null = null, score = Infinity;
+  for (const el of items) {
+    if (el === from) continue;
+    const b = el.getBoundingClientRect(), dx = b.left + b.width / 2 - ax, dy = b.top + b.height / 2 - ay, main = (vertical ? dy : dx) * sign, off = Math.abs(vertical ? dx : dy);
+    if (main < 4 || (level && off > Math.min(a.height, b.height) / 2)) continue;
+    const s = main + off * (vertical ? 1.4 : 3);
+    if (s < score) { score = s; best = el; }
+  }
+  return best;
+}
+
 /** Shows one screen at a time, cross-fades between them, and handles focus for keys and gamepads. */
 export class UIManager {
   private current: Screen | null = null;
@@ -74,7 +91,7 @@ export class UIManager {
     return this.current ? [...this.current.el.querySelectorAll<HTMLElement>('button:not(:disabled), input:not(:disabled)')].filter((e) => e.offsetParent !== null) : [];
   }
 
-  /** Move focus to the closest control in a direction; steppers and sliders take left and right themselves. */
+  /** Move focus to the closest control in a direction. Sliders side by side are reached with up and down, since left and right are theirs. */
   navigate(dir: 'up' | 'down' | 'left' | 'right'): void {
     this.current?.wake?.();
     const items = this.items(), from = document.activeElement as HTMLElement;
@@ -83,15 +100,14 @@ export class UIManager {
       from.dispatchEvent(new CustomEvent('step', { detail: dir === 'right' ? 1 : -1 }));
       return;
     }
-    const a = from.getBoundingClientRect(), ax = a.left + a.width / 2, ay = a.top + a.height / 2, vertical = dir === 'up' || dir === 'down', sign = dir === 'down' || dir === 'right' ? 1 : -1;
-    let best: HTMLElement | null = null, score = Infinity;
-    for (const el of items) {
-      if (el === from) continue;
-      const b = el.getBoundingClientRect(), dx = b.left + b.width / 2 - ax, dy = b.top + b.height / 2 - ay, main = (vertical ? dy : dx) * sign, off = Math.abs(vertical ? dx : dy);
-      if (main < 4) continue;
-      const s = main + off * (vertical ? 1.4 : 3);
-      if (s < score) { score = s; best = el; }
+    if ((dir === 'left' || dir === 'right') && from instanceof HTMLInputElement && takes(from)) {
+      // A plain slider answers the keyboard by itself; this is for gamepads.
+      if (dir === 'right') from.stepUp(); else from.stepDown();
+      for (const type of ['input', 'change']) from.dispatchEvent(new Event(type, { bubbles: true }));
+      return;
     }
+    const vertical = dir === 'up' || dir === 'down', sign = dir === 'down' || dir === 'right' ? 1 : -1;
+    const best = (vertical && takes(from) ? closest(from, items.filter(takes), false, sign, true) : null) ?? (vertical ? null : closest(from, items, false, sign, true)) ?? closest(from, items, vertical, sign, false);
     if (best) { best.focus(); best.scrollIntoView({ block: 'nearest' }); this.audio.uiMove(); }
   }
 
