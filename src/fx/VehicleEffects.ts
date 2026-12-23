@@ -1,0 +1,65 @@
+import { Color, Scene, Vector3 } from 'three';
+import { clamp01, lerp } from '../core/math';
+import type { QualityProfile } from '../data/quality';
+import type { Simulation } from '../race/Simulation';
+import { ParticlePool, puffSprite } from './Particles';
+import { SkidMarks } from './SkidMarks';
+
+/** Turns simulation state into smoke, spray, sparks, dust and rubber. */
+export class VehicleEffects {
+  private readonly smoke: ParticlePool;
+  private readonly sparks: ParticlePool;
+  private readonly marks = new SkidMarks();
+  private readonly v = new Vector3();
+  private readonly smokeColor = new Color(0x8b8d96);
+  private readonly spray = new Color(0x59637a);
+  private readonly dust = new Color(0x4d4438);
+  private readonly spark = new Color(0xffb14a).multiplyScalar(4);
+  private readonly debt = new Map<number, number>();
+
+  constructor(scene: Scene, q: QualityProfile, private readonly raining: boolean, smokeTint: string) {
+    this.smoke = new ParticlePool(q.smoke, { size: 0.5, grow: 2.9, life: 1.5, gravity: -0.55, drag: 1.7, additive: false, alpha: 0.34 }, puffSprite(true));
+    this.sparks = new ParticlePool(q.sparks, { size: 0.05, grow: 0, life: 0.55, gravity: 11, drag: 0.6, additive: true, alpha: 1 }, puffSprite(false));
+    this.smokeColor.lerp(new Color(smokeTint), 0.25).multiplyScalar(0.55);
+    scene.add(this.smoke.points, this.sparks.points, this.marks.mesh);
+  }
+
+  update(dt: number, sim: Simulation, drawHeight: number, focus: Vector3): void {
+    sim.vehicles.forEach((car, c) => {
+      const { physics } = car, speed = physics.planarSpeed, far = physics.position.distanceToSquared(focus) > 110 * 110;
+      physics.wheels.forEach((w, i) => {
+        const key = c * 4 + i;
+        if (!w.grounded || far) { this.marks.lift(key); return; }
+        this.marks.lay(key, w.contact, w.normal, car.def.dims.wheelWidth * 0.85, physics.mods.offroad ? 0 : w.slide * (this.raining ? 0.45 : 1));
+        const wetSpray = this.raining && speed > 14 ? clamp01(speed / 55) * 0.55 : 0, offroad = physics.mods.offroad && speed > 5;
+        const rate = (w.slide > 0.25 ? w.slide * (this.raining ? 12 : 30) * (i > 1 ? 1 : 0.35) : 0) + wetSpray * (i > 1 ? 20 : 0) + (offroad ? 16 : 0);
+        let owed = (this.debt.get(key) ?? 0) + rate * dt;
+        const color = offroad ? this.dust : w.slide > 0.35 && !this.raining ? this.smokeColor : this.spray;
+        while (owed >= 1) {
+          owed--;
+          this.v.copy(w.contact);
+          this.v.x += (Math.random() - 0.5) * 0.3; this.v.z += (Math.random() - 0.5) * 0.3; this.v.y += 0.12;
+          const carry = lerp(0.18, 0.4, Math.random());
+          this.smoke.emit(this.v, physics.velocity.x * carry + (Math.random() - 0.5) * 1.6, 0.5 + Math.random() * 0.9, physics.velocity.z * carry + (Math.random() - 0.5) * 1.6, color, color === this.spray ? 0.6 : 0.8 + Math.random() * 0.6);
+        }
+        this.debt.set(key, owed);
+      });
+    });
+    for (const hit of sim.collisions.contacts) {
+      const n = Math.min(26, Math.round(2 + hit.strength * 2.4)), { velocity } = hit.vehicle.physics;
+      for (let i = 0; i < n; i++) {
+        const k = 0.35 + Math.random() * 0.6;
+        this.sparks.emit(hit.point, velocity.x * k + (Math.random() - 0.5) * 7, 1 + Math.random() * 4.5, velocity.z * k + (Math.random() - 0.5) * 7, this.spark, 0.7 + Math.random());
+      }
+    }
+    sim.collisions.contacts.length = 0;
+    this.smoke.update(dt, drawHeight);
+    this.sparks.update(dt, drawHeight);
+  }
+
+  dispose(): void {
+    this.smoke.dispose();
+    this.sparks.dispose();
+    this.marks.dispose();
+  }
+}

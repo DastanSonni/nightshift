@@ -1,0 +1,47 @@
+import type { CarId, CarSetup, PerfPart, VisualTuning } from '../core/types';
+import { CARS } from './cars';
+
+export interface PartInfo { id: PerfPart; name: string; detail: string; prices: [number, number, number] }
+
+export const PERF_PARTS: PartInfo[] = [
+  { id: 'engine', name: 'Engine', detail: 'More power and torque everywhere', prices: [3500, 8000, 16000] },
+  { id: 'turbo', name: 'Turbo', detail: 'Power at high rpm and a higher top speed', prices: [3000, 7500, 15000] },
+  { id: 'gearbox', name: 'Gearbox', detail: 'Faster shifts and stronger pull', prices: [2000, 5000, 10000] },
+  { id: 'suspension', name: 'Suspension', detail: 'Less roll, quicker turn-in', prices: [1800, 4500, 9000] },
+  { id: 'brakes', name: 'Brakes', detail: 'Shorter stopping distance', prices: [1500, 4000, 8000] },
+  { id: 'tires', name: 'Tyres', detail: 'More grip, wet or dry', prices: [2200, 6000, 12000] },
+  { id: 'nitro', name: 'Nitro', detail: 'Bigger bottle, harder kick', prices: [1600, 4200, 8500] },
+];
+
+export type VisualPart = 'rim' | 'spoiler' | 'frontBumper' | 'rearBumper' | 'exhaust';
+export interface VisualOptions { id: VisualPart; name: string; options: { name: string; price: number }[] }
+
+export const VISUAL_PARTS: VisualOptions[] = [
+  { id: 'rim', name: 'Rims', options: [{ name: 'Six spoke', price: 0 }, { name: 'Mesh', price: 1200 }, { name: 'Split five', price: 1800 }, { name: 'Turbofan', price: 2600 }, { name: 'Tri-blade', price: 3200 }] },
+  { id: 'spoiler', name: 'Spoiler', options: [{ name: 'None', price: 0 }, { name: 'Ducktail', price: 800 }, { name: 'Street wing', price: 1500 }, { name: 'GT wing', price: 3000 }] },
+  { id: 'frontBumper', name: 'Front bumper', options: [{ name: 'Stock', price: 0 }, { name: 'Street lip', price: 900 }, { name: 'Aero splitter', price: 2200 }] },
+  { id: 'rearBumper', name: 'Rear bumper', options: [{ name: 'Stock', price: 0 }, { name: 'Street valance', price: 900 }, { name: 'Race diffuser', price: 2200 }] },
+  { id: 'exhaust', name: 'Exhaust', options: [{ name: 'Single', price: 0 }, { name: 'Twin', price: 700 }, { name: 'Quad', price: 1600 }, { name: 'Big bore', price: 2100 }] },
+];
+
+export const BODY_COLORS = ['#e9ecf2', '#1f4fd8', '#a3161f', '#f08a1c', '#f2c318', '#14704a', '#6b2fb3', '#e0508f', '#2aa6b8', '#5a6472', '#15171c', '#7b4a2a'];
+export const RIM_COLORS = ['#c9ced6', '#2b2e34', '#b08a3c', '#f3f4f6', '#a8322d', '#3d6fd1'];
+export const NEON_COLORS = ['', '#38d6ff', '#ff3fa4', '#7dff5a', '#ff8a2a', '#9a5bff', '#f4f7ff'];
+
+export function defaultVisual(id: CarId): VisualTuning {
+  return {
+    body: CARS[id].defaultColor, rimColor: id === 'hachi' ? '#2b2e34' : '#c9ced6', rim: { hachi: 2, kaze: 0, brute: 2, vanta: 1 }[id],
+    spoiler: id === 'kaze' ? 2 : id === 'hachi' ? 1 : 0, frontBumper: 0, rearBumper: 0,
+    exhaust: { hachi: 0, kaze: 3, brute: 1, vanta: 2 }[id], lowering: 0.3, tint: 0.5, neon: '',
+  };
+}
+
+export function defaultSetup(id: CarId): CarSetup {
+  const visual = defaultVisual(id);
+  return {
+    visual,
+    perf: { engine: 0, turbo: 0, gearbox: 0, suspension: 0, brakes: 0, tires: 0, nitro: 0 },
+    // Whatever the car ships with is owned from the start.
+    owned: VISUAL_PARTS.map((p) => `${p.id}:${visual[p.id]}`),
+  };
+}

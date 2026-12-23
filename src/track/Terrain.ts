@@ -43,12 +43,13 @@ export class Terrain {
         }
         const d = Math.sqrt(near);
         const away = Math.max(0, d - flat);
-        const lowFreq = noise2(x / 130 + 7, z / 130 - 3);
+        const n = noise2(x / 82 + 7, z / 82 - 3);
+        const lowFreq = Math.sign(n) * Math.abs(n) ** 0.62;
         const rough = noise2(x / 24, z / 24) * 0.5 + noise2(x / 11, z / 11) * 0.22;
         let h = wy / w;
-        h += lowFreq * clamp(away * 0.62, 0, 46) + rough * clamp(away * 0.3, 0, 7);
+        h += lowFreq * clamp(away * 1.05, 0, 40) + rough * clamp(away * 0.3, 0, 7);
         h -= smoothstep(20, 170, away) * 26;
-        const cut = smoothstep(0, 26, away);
+        const cut = smoothstep(0, 13, away);
         const i = iz * this.size + ix;
         this.heights[i] = lerp(nearY - 0.3, h, cut);
         this.roadDist[i] = d;

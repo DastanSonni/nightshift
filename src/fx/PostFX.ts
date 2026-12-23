@@ -1,0 +1,66 @@
+import { HalfFloatType, Vector2, WebGLRenderTarget } from 'three';
+import type { Camera, Scene, WebGLRenderer } from 'three';
+import { EffectComposer } from 'three/examples/jsm/postprocessing/EffectComposer.js';
+import { OutputPass } from 'three/examples/jsm/postprocessing/OutputPass.js';
+import { RenderPass } from 'three/examples/jsm/postprocessing/RenderPass.js';
+import { ShaderPass } from 'three/examples/jsm/postprocessing/ShaderPass.js';
+import { UnrealBloomPass } from 'three/examples/jsm/postprocessing/UnrealBloomPass.js';
+import type { QualityProfile } from '../data/quality';
+
+const ScreenShader = {
+  uniforms: { tDiffuse: { value: null }, uSpeed: { value: 0 }, uNitro: { value: 0 }, uHit: { value: 0 }, uTime: { value: 0 } },
+  vertexShader: 'varying vec2 vUv; void main(){ vUv = uv; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.); }',
+  fragmentShader: /* glsl */ `
+    uniform sampler2D tDiffuse; uniform float uSpeed, uNitro, uHit, uTime; varying vec2 vUv;
+    float hash(vec2 p){ return fract(sin(dot(p, vec2(12.9898, 78.233)) + uTime) * 43758.5453); }
+    void main(){
+      vec2 c = vUv - vec2(.5, .47); float r = length(c * vec2(1.25, 1.));
+      float blur = (uSpeed * .045 + uNitro * .05) * smoothstep(.22, .85, r);
+      vec3 col = vec3(0.); float j = hash(gl_FragCoord.xy) * .16;
+      if (blur > .0008) {
+        for (int i = 0; i < 7; i++) col += texture2D(tDiffuse, vUv - c * blur * (float(i) / 7. + j)).rgb;
+        col /= 7.;
+      } else col = texture2D(tDiffuse, vUv).rgb;
+      float ca = (.0012 + uHit * .012 + uNitro * .0035) * r;
+      col.r = mix(col.r, texture2D(tDiffuse, vUv - c * (blur * .5 + ca * 2.)).r, .65);
+      col.b = mix(col.b, texture2D(tDiffuse, vUv - c * (blur * .5) + c * ca * 2.).b, .65);
+      col *= 1. - smoothstep(.42, 1.05, r) * (.5 + uSpeed * .18);
+      col += (hash(gl_FragCoord.xy + 7.) - .5) * .012;
+      gl_FragColor = vec4(max(col, 0.), 1.);
+    }`,
+};
+
+/** Bloom, speed blur, vignette and tone mapping. */
+export class PostFX {
+  private composer: EffectComposer | null = null;
+  private screen: ShaderPass | null = null;
+  readonly level = { speed: 0, nitro: 0, hit: 0 };
+  private time = 0;
+
+  constructor(private readonly renderer: WebGLRenderer) {}
+
+  configure(scene: Scene, camera: Camera, q: QualityProfile, width: number, height: number): void {
+    this.composer?.dispose();
+    this.composer = null;
+    this.screen = null;
+    if (!q.bloom && !q.screenFx) return;
+    const pr = this.renderer.getPixelRatio();
+    const target = new WebGLRenderTarget(width * pr, height * pr, { type: HalfFloatType, samples: q.msaa });
+    const composer = new EffectComposer(this.renderer, target);
+    composer.addPass(new RenderPass(scene, camera));
+    if (q.bloom) composer.addPass(new UnrealBloomPass(new Vector2(width, height), 0.42, 0.62, 0.92));
+    if (q.screenFx) composer.addPass((this.screen = new ShaderPass(ScreenShader)));
+    composer.addPass(new OutputPass());
+    this.composer = composer;
+  }
+
+  render(dt: number, scene: Scene, camera: Camera): void {
+    this.time = (this.time + dt) % 100;
+    if (this.screen) {
+      const u = this.screen.uniforms;
+      u.uSpeed.value = this.level.speed; u.uNitro.value = this.level.nitro; u.uHit.value = this.level.hit; u.uTime.value = this.time;
+    }
+    if (this.composer) this.composer.render(dt);
+    else this.renderer.render(scene, camera);
+  }
+}

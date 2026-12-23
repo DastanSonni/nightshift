@@ -1,0 +1,220 @@
+import { CanvasTexture, Color, DataTexture, LinearFilter, LinearMipmapLinearFilter, MeshStandardMaterial, RepeatWrapping, RGBAFormat, SRGBColorSpace, Vector2, Vector4 } from 'three';
+import { noise2, rng } from '../core/math';
+import type { TrackDef } from '../data/tracks';
+import { MIRROR_GLSL, type WetReflection } from '../fx/WetReflection';
+
+let noiseTex: DataTexture | null = null;
+/** Tiling noise: r coarse, g grain, b speckle, a cracks-ish. */
+export function noiseTexture(): DataTexture {
+  if (noiseTex) return noiseTex;
+  const n = 256, data = new Uint8Array(n * n * 4), random = rng(5);
+  const tile = (x: number, y: number, f: number) => {
+    // Blend across the seam so the texture repeats cleanly.
+    const u = x / n, v = y / n, s = (a: number, b: number) => noise2(a * f + 31, b * f + 17);
+    return s(u, v) * (1 - u) * (1 - v) + s(u - 1, v) * u * (1 - v) + s(u, v - 1) * (1 - u) * v + s(u - 1, v - 1) * u * v;
+  };
+  for (let y = 0; y < n; y++) {
+    for (let x = 0; x < n; x++) {
+      const i = (y * n + x) * 4;
+      data[i] = 128 + 110 * (tile(x, y, 6) * 0.65 + tile(x, y, 15) * 0.35);
+      data[i + 1] = 128 + 110 * tile(x, y, 60);
+      data[i + 2] = random() * 255;
+      data[i + 3] = 255 * Math.min(1, Math.abs(tile(x, y, 9)) * 9);
+    }
+  }
+  noiseTex = new DataTexture(data, n, n, RGBAFormat);
+  noiseTex.wrapS = noiseTex.wrapT = RepeatWrapping;
+  noiseTex.magFilter = LinearFilter;
+  noiseTex.minFilter = LinearMipmapLinearFilter;
+  noiseTex.generateMipmaps = true;
+  noiseTex.anisotropy = 8;
+  noiseTex.needsUpdate = true;
+  return noiseTex;
+}
+
+/** Live values every ground shader reads. */
+export interface SurfaceUniforms {
+  uWet: { value: number };
+  uTime: { value: number };
+}
+
+/**
+ * Tarmac with painted lines, puddles, mirror reflections and pools of street light.
+ * `kind` picks how lines are derived: along the track, or on the street grid.
+ */
+export function roadMaterial(def: TrackDef, length: number, mirror: WetReflection, live: SurfaceUniforms, kind: 'track' | 'grid' | 'yard'): MeshStandardMaterial {
+  const m = new MeshStandardMaterial({ color: 0xffffff, roughness: 0.9, metalness: 0 });
+  const tunnels = [0, 1].map((i) => (def.tunnels[i] ? new Vector2(def.tunnels[i][0] * length, def.tunnels[i][1] * length) : new Vector2(-1, -1)));
+  const start = new Color(def.lampColor);
+  m.onBeforeCompile = (s) => {
+    Object.assign(s.uniforms, mirror.uniforms, live, {
+      tNoise: { value: noiseTexture() }, uLamp: { value: start },
+      uRoad: { value: new Vector4(def.halfWidth, length, def.lampSpacing, def.flat ? 1 : 0) },
+      uTunnelA: { value: tunnels[0] }, uTunnelB: { value: tunnels[1] },
+    });
+    s.vertexShader = s.vertexShader
+      .replace('#include <common>', '#include <common>\nattribute vec2 road; varying vec2 vRoad; varying vec3 vW;')
+      .replace('#include <project_vertex>', '#include <project_vertex>\nvW = (modelMatrix * vec4(transformed, 1.)).xyz; vRoad = road;');
+    s.fragmentShader = s.fragmentShader
+      .replace('#include <common>', `#include <common>
+        varying vec2 vRoad; varying vec3 vW; uniform sampler2D tNoise; uniform vec3 uLamp; uniform vec4 uRoad; uniform vec2 uTunnelA, uTunnelB; uniform float uWet, uTime;
+        ${MIRROR_GLSL}
+        float band(float x, float c, float w){ float e = fwidth(x) * .75 + .004; return smoothstep(w + e, w - e, abs(x - c)); }
+        float inside(float s, vec2 r){ return smoothstep(r.x - 2., r.x + 4., s) * smoothstep(r.y + 2., r.y - 4., s); }`)
+      .replace('#include <color_fragment>', `
+        vec4 n1 = texture2D(tNoise, vW.xz * .021), n2 = texture2D(tNoise, vW.xz * .31), n3 = texture2D(tNoise, vW.xz * .0063);
+        float tunnel = max(inside(vRoad.y, uTunnelA), inside(vRoad.y, uTunnelB));
+        float grain = mix(.75, 1.25, n2.g) * mix(.85, 1.15, n2.b);
+        vec3 tar = mix(vec3(.05, .052, .058), vec3(.085, .086, .09), n1.r) * grain;
+        float paint = 0., ambientPool = 0.; vec3 pc = vec3(.62, .63, .6);
+        float lat = vRoad.x, along = vRoad.y;
+        ${kind === 'track' ? `
+        // Two dark tyre lanes polished into each side of the road.
+        tar *= 1. - .22 * (smoothstep(1.3, .3, abs(abs(lat) - uRoad.x * .46 - .9)) + smoothstep(1.1, .2, abs(abs(lat) - uRoad.x * .46 + .9))) * .8;
+        paint = band(abs(lat), uRoad.x - .32, .075);
+        ${def.flat
+    ? 'paint = max(paint, band(lat, 0., .06) * step(fract(along / 9.), .5)); paint = max(paint, band(abs(lat), uRoad.x * .5, .05) * step(fract(along / 9. + .5), .28));'
+    : 'float twin = max(band(lat, .13, .05), band(lat, -.13, .05)); paint = max(paint, twin); pc = mix(pc, vec3(.75, .42, .06), step(abs(lat), .5));'}
+        float d0 = min(along, uRoad.y - along);
+        float grid = step(abs(lat), uRoad.x - .35) * step(d0, 1.5) * step(.5, fract(floor(lat / .75 + 40.) * .5 + floor(along / .75 + 40.) * .5));
+        paint = max(paint, grid); pc = mix(pc, vec3(.8), step(d0, 1.6));
+        ` : ''}
+        ${kind === 'grid' ? `
+        vec2 g = abs(fract(vW.xz / 110. + .5) - .5) * 110.;
+        vec2 cell = vW.xz;
+        float clear = step(12., g.y), clear2 = step(12., g.x);
+        paint = max(band(g.x, 0., .07) * step(fract(cell.y / 8.), .5) * clear, band(g.y, 0., .07) * step(fract(cell.x / 8.), .5) * clear2);
+        // Zebra crossings on the approach to each junction.
+        float zx = step(13., g.y) * step(g.y, 16.5) * step(g.x, 9.5) * step(.5, fract(cell.x / 1.1));
+        float zy = step(13., g.x) * step(g.x, 16.5) * step(g.y, 9.5) * step(.5, fract(cell.y / 1.1));
+        paint = max(paint, max(zx, zy) * .85);
+        ` : ''}
+        ${kind === 'yard' ? 'tar *= 1.15; paint = band(abs(fract(vW.x / 24.) - .5) * 24., 0., .06) * step(.55, fract(vW.z / 60.)) * .5;' : ''}
+        float wear = smoothstep(.2, .55, n2.r * .5 + n1.g * .35 + .12);
+        paint *= wear * .85;
+        diffuseColor.rgb = mix(tar, pc, paint);
+        float wet = uWet * (1. - tunnel * .85);
+        float puddle = smoothstep(.56 - wet * .16, .66 - wet * .1, n3.r * .55 + n1.r * .45) * smoothstep(.02, .4, wet);
+        float damp1 = clamp(wet * .75 + puddle, 0., 1.);
+        diffuseColor.rgb *= mix(1., .48, damp1);`)
+      .replace('#include <roughnessmap_fragment>', `float roughnessFactor = mix(mix(.92, .8, paint), .3, damp1 * .85);
+        roughnessFactor = mix(roughnessFactor, .09, puddle);`)
+      // The mirror already shows the real street; the baked environment would add false colour on top.
+      .replace('#include <lights_fragment_end>', 'radiance *= uMirrorOn > .5 ? .04 : .45;\n#include <lights_fragment_end>')
+      .replace('#include <opaque_fragment>', `
+        ${kind === 'track' ? `
+        if (uRoad.z > 0.) {
+          // Lamps alternate sides, one every uRoad.z metres.
+          float seg = floor(along / uRoad.z); vec3 pool = vec3(0.);
+          for (int i = -1; i <= 1; i++) {
+            float k = seg + float(i) + .5; float side = mod(floor(k), 2.) < .5 ? -1. : 1.;
+            vec2 d = vec2(along - k * uRoad.z, lat - side * (uRoad.x - 1.6));
+            pool += uLamp / (1. + dot(d, d) * .035 + pow(dot(d, d) * .009, 2.));
+          }
+          outgoingLight += diffuseColor.rgb * pool * 2.3 * (1. - tunnel);
+        }
+        outgoingLight += diffuseColor.rgb * tunnel * vec3(1.1, .84, .53) * (1.05 + .4 * cos(along * .785));
+        ` : 'outgoingLight += diffuseColor.rgb * uLamp * .4;'}
+        if (uMirrorOn > .5) {
+          float dist = length(vViewPosition), facing = clamp(dot(normalize(vViewPosition), normal), 0., 1.);
+          float fres = .035 + .965 * pow(1. - facing, 4.2);
+          vec2 ripple = (texture2D(tNoise, vW.xz * .9 + uTime * .7).rg + texture2D(tNoise, vW.xz * 1.3 - uTime * .55).rg - 1.) * .02 * uWet * step(.7, uWet);
+          vec2 bump = (n2.rg - .5) * mix(.05, .006, puddle) + ripple * puddle;
+          vec3 refl = sampleMirror(vW, bump, mix(.95, .16, puddle));
+          float k = fres * mix(.18 + .55 * wet, 1., puddle) * (damp1 * .9 + .06) * smoothstep(260., 60., dist);
+          outgoingLight = mix(outgoingLight, refl, clamp(k * 1.35, 0., .9));
+        }
+        outgoingLight = min(outgoingLight, vec3(1.8));
+        #include <opaque_fragment>`);
+  };
+  m.customProgramCacheKey = () => `road-${kind}-${def.flat}`;
+  return m;
+}
+
+/** Tower blocks: one unit box, windows and shopfronts drawn per fragment from the instance's real size. */
+export function buildingMaterial(style: 'city' | 'shed'): MeshStandardMaterial {
+  const m = new MeshStandardMaterial({ color: 0xffffff, roughness: 0.82, metalness: 0.05 });
+  m.onBeforeCompile = (s) => {
+    s.uniforms.tNoise = { value: noiseTexture() };
+    s.vertexShader = s.vertexShader
+      .replace('#include <common>', '#include <common>\nattribute vec4 look; flat varying vec4 vLook; varying vec3 vP; varying vec3 vN2; flat varying vec3 vSize;')
+      .replace('#include <begin_vertex>', `#include <begin_vertex>
+        vSize = vec3(length(instanceMatrix[0].xyz), length(instanceMatrix[1].xyz), length(instanceMatrix[2].xyz));
+        vP = position * vSize + vec3(0., vSize.y * .5, 0.); vN2 = normal; vLook = look;`);
+    s.fragmentShader = s.fragmentShader
+      .replace('#include <common>', `#include <common>
+        flat varying vec4 vLook; varying vec3 vP; varying vec3 vN2; flat varying vec3 vSize; uniform sampler2D tNoise;
+        float h2(vec2 p){ p = fract(p * vec2(123.34, 456.21)); p += dot(p, p + 45.32); return fract(p.x * p.y); }`)
+      .replace('#include <color_fragment>', `#include <color_fragment>
+        float wall = step(abs(vN2.y), .5); vec3 lit = vec3(0.);
+        vec2 f = vec2(abs(vN2.x) > .5 ? vP.z + vSize.z * .5 : vP.x + vSize.x * .5, vP.y);
+        float widthM = abs(vN2.x) > .5 ? vSize.z : vSize.x;
+        float grime = texture2D(tNoise, f * .035 + vLook.xy).r;
+        diffuseColor.rgb *= mix(.6, 1.15, grime);
+        ${style === 'city' ? `
+        vec2 pitch = vec2(mix(1.5, 3.4, vLook.x), mix(3., 3.7, vLook.y));
+        vec2 id = floor(vec2(f.x, f.y - 4.6) / pitch), c = fract(vec2(f.x, f.y - 4.6) / pitch);
+        float aa = fwidth(f.y) / pitch.y;
+        float frame = vLook.z > .62 ? 1. : smoothstep(.1, .1 + aa, c.x) * smoothstep(.9, .9 - aa, c.x);
+        float win = wall * step(4.6, f.y) * step(f.y, vSize.y - 1.2) * frame * smoothstep(.26, .26 + aa, c.y) * smoothstep(.86, .86 - aa, c.y);
+        float seed = h2(id + vLook.zw * 91.), floorOn = h2(vec2(id.y, vLook.w * 37.));
+        float on = step(mix(.8, .52, step(.7, floorOn)), seed);
+        vec3 tone = mix(vec3(1., .72, .42), vec3(.72, .86, 1.), step(.55, h2(vec2(vLook.w * 7., id.y * .37))));
+        float far = smoothstep(.45, 1.4, aa);
+        diffuseColor.rgb = mix(diffuseColor.rgb, vec3(.015, .02, .03), win * (1. - far));
+        lit += tone * mix(win * on * (.35 + .9 * h2(id * 1.7 + 3.)), .1 * wall * step(4.6, f.y), far);
+        // Street level: shutters, or a bright shopfront.
+        float bay = 5.2, sid = floor(f.x / bay), sx = fract(f.x / bay), open = step(.42, h2(vec2(sid, vLook.w * 53.)));
+        float front = wall * step(f.y, 3.3) * step(.35, f.y) * smoothstep(.04, .06, sx) * smoothstep(.96, .94, sx);
+        vec3 shop = mix(vec3(1., .78, .5), mix(vec3(.75, .92, 1.), vec3(1., .5, .55), step(.7, h2(vec2(sid + 9., vLook.z)))), step(.45, h2(vec2(sid, 4. + vLook.x))));
+        float shelf = .55 + .45 * step(.3, fract(f.y * 1.6)) * step(.2, fract(f.x * 2.3 + h2(vec2(sid, floor(f.y * 1.6)))));
+        lit += front * open * shop * shelf * 1.15;
+        diffuseColor.rgb = mix(diffuseColor.rgb, vec3(.09) * (.6 + .4 * step(.5, fract(f.y * 5.))), front * (1. - open));
+        float fascia = wall * step(3.4, f.y) * step(f.y, 4.2) * open * smoothstep(.02, .04, sx) * smoothstep(.98, .96, sx);
+        lit += fascia * shop.gbr * .8;` : `
+        // Corrugated sheds with loading doors and a strip of clerestory glass.
+        float rib = .5 + .5 * sin(f.x * 9.);
+        diffuseColor.rgb *= mix(1., .72 + .28 * rib, wall * smoothstep(1.2, .2, fwidth(f.x) * 9.));
+        float bay = 9., sid = floor(f.x / bay), sx = fract(f.x / bay);
+        float door = wall * step(f.y, 4.4) * smoothstep(.2, .21, sx) * smoothstep(.8, .79, sx) * step(.45, h2(vec2(sid, vLook.w * 31.)));
+        diffuseColor.rgb = mix(diffuseColor.rgb, vec3(.12, .12, .125) * (.6 + .4 * step(.5, fract(f.y * 3.))), door);
+        float strip = wall * step(vSize.y - 2.4, f.y) * step(f.y, vSize.y - 1.2) * step(.08, fract(f.x / 1.6));
+        lit += strip * vec3(1., .66, .3) * step(.5, vLook.z) * (.25 + .5 * h2(vec2(floor(f.x / 1.6), vLook.x)));
+        lit += wall * vec3(1., .6, .25) * .9 * smoothstep(2.6, 0., length(vec2((sx - .5) * bay, f.y - 5.2))) * step(.45, h2(vec2(sid, vLook.w * 31.))) * .35;`}`)
+      .replace('#include <emissivemap_fragment>', '#include <emissivemap_fragment>\ntotalEmissiveRadiance += lit * vLook.y * 1.1 + lit * .35;');
+  };
+  m.customProgramCacheKey = () => `building-${style}`;
+  return m;
+}
+
+export const SIGNS: [string, string][] = [
+  ['ラーメン', '#ff5a3c'], ['カラオケ', '#ff3fa4'], ['酒場', '#ffb03a'], ['HOTEL', '#7ad7ff'], ['薬', '#5dff9b'], ['24時間', '#ffe25a'], ['喫茶', '#ff8a5c'], ['ゲーム', '#8f7bff'],
+  ['寿司', '#ff4d4d'], ['BAR', '#ff5fd0'], ['駐車場', '#4fb3ff'], ['質', '#ffd23a'], ['焼肉', '#ff6a2a'], ['本', '#6dffd4'], ['夜勤', '#ff9e3d'], ['TAXI', '#f6f1c8'],
+];
+/** 4x4 atlas of vertical neon signs. */
+export function signAtlas(): CanvasTexture {
+  const c = document.createElement('canvas');
+  c.width = 1024; c.height = 2048;
+  const g = c.getContext('2d')!;
+  g.fillStyle = '#06070b';
+  g.fillRect(0, 0, c.width, c.height);
+  g.textAlign = 'center';
+  g.textBaseline = 'middle';
+  SIGNS.forEach(([text, color], i) => {
+    const x = (i % 4) * 256, y = Math.floor(i / 4) * 512, solid = i % 3 === 0;
+    g.save();
+    g.translate(x, y);
+    if (solid) { g.fillStyle = color; g.fillRect(14, 14, 228, 484); }
+    else { g.strokeStyle = color; g.lineWidth = 9; g.shadowColor = color; g.shadowBlur = 20; g.strokeRect(20, 20, 216, 472); }
+    g.fillStyle = solid ? '#140a0c' : color;
+    g.shadowBlur = solid ? 0 : 24;
+    const chars = [...text], size = Math.min(170, 430 / chars.length);
+    g.font = `900 ${size}px "Yu Gothic", "Hiragino Sans", "Noto Sans JP", "Overpass Variable", sans-serif`;
+    chars.forEach((ch, k) => g.fillText(ch, 128, 256 + (k - (chars.length - 1) / 2) * size * 1.02 + size * 0.05));
+    g.restore();
+  });
+  const t = new CanvasTexture(c);
+  t.colorSpace = SRGBColorSpace;
+  t.anisotropy = 4;
+  return t;
+}

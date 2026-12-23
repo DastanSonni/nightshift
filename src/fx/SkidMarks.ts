@@ -1,0 +1,55 @@
+import { BufferAttribute, BufferGeometry, DynamicDrawUsage, Mesh, MeshBasicMaterial, Vector3 } from 'three';
+
+const QUADS = 1600;
+
+/** Ring buffer of short quads; new rubber replaces the oldest. */
+export class SkidMarks {
+  readonly mesh: Mesh;
+  private readonly pos = new Float32Array(QUADS * 12);
+  private readonly col = new Float32Array(QUADS * 16);
+  private next = 0;
+  private readonly last = new Map<number, { l: Vector3; r: Vector3; at: Vector3; a: number }>();
+  private readonly side = new Vector3();
+
+  constructor() {
+    const g = new BufferGeometry(), idx = new Uint32Array(QUADS * 6);
+    for (let i = 0; i < QUADS; i++) idx.set([i * 4, i * 4 + 1, i * 4 + 2, i * 4 + 1, i * 4 + 3, i * 4 + 2], i * 6);
+    g.setAttribute('position', new BufferAttribute(this.pos, 3).setUsage(DynamicDrawUsage));
+    g.setAttribute('color', new BufferAttribute(this.col, 4).setUsage(DynamicDrawUsage));
+    g.setIndex(new BufferAttribute(idx, 1));
+    this.mesh = new Mesh(g, new MeshBasicMaterial({ vertexColors: true, transparent: true, depthWrite: false, side: 2, polygonOffset: true, polygonOffsetFactor: -3, polygonOffsetUnits: -3 }));
+    this.mesh.frustumCulled = false;
+    this.mesh.layers.set(1);
+    this.mesh.renderOrder = 1;
+  }
+
+  /** @param key unique per tyre */
+  lay(key: number, p: Vector3, normal: Vector3, width: number, strength: number): void {
+    const prev = this.last.get(key);
+    if (strength < 0.12) { this.last.delete(key); return; }
+    if (!prev) {
+      this.last.set(key, { l: p.clone(), r: p.clone(), at: p.clone(), a: 0 });
+      return;
+    }
+    const d2 = prev.at.distanceToSquared(p);
+    if (d2 < 0.09) return;
+    if (d2 > 25) { this.last.delete(key); return; }
+    this.side.copy(p).sub(prev.at).cross(normal).normalize().multiplyScalar(width / 2);
+    const l = p.clone().sub(this.side).addScaledVector(normal, 0.018), r = p.clone().add(this.side).addScaledVector(normal, 0.018);
+    if (prev.a === 0) { prev.l.copy(prev.at).sub(this.side).addScaledVector(normal, 0.018); prev.r.copy(prev.at).add(this.side).addScaledVector(normal, 0.018); }
+    const i = this.next, a = Math.min(0.72, strength * 0.75);
+    this.next = (i + 1) % QUADS;
+    this.pos.set([prev.l.x, prev.l.y, prev.l.z, prev.r.x, prev.r.y, prev.r.z, l.x, l.y, l.z, r.x, r.y, r.z], i * 12);
+    this.col.set([0.008, 0.008, 0.01, prev.a, 0.008, 0.008, 0.01, prev.a, 0.008, 0.008, 0.01, a, 0.008, 0.008, 0.01, a], i * 16);
+    for (const n of ['position', 'color']) this.mesh.geometry.getAttribute(n).needsUpdate = true;
+    this.last.set(key, { l, r, at: p.clone(), a });
+  }
+
+  lift(key: number): void { this.last.delete(key); }
+
+  dispose(): void {
+    this.mesh.removeFromParent();
+    this.mesh.geometry.dispose();
+    (this.mesh.material as MeshBasicMaterial).dispose();
+  }
+}
