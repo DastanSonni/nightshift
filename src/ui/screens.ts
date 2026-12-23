@@ -237,7 +237,7 @@ export function settings(g: GameApi, back: () => void, inRace = false): Screen {
       h('div', { class: 'cols' }, h('div', { class: 'panel scroll' },
         h('h2', null, 'Graphics'), stepper('Quality', ['low', 'medium', 'high', 'ultra'] as const, s.quality, (q) => q[0].toUpperCase() + q.slice(1), (quality) => set({ quality })),
         stepper('Auto-adjust', bool, s.autoQuality, onOff, (autoQuality) => set({ autoQuality })),
-        h('p', { class: 'hint' }, inRace ? 'Scenery density and lamp lights change with the next race.' : 'Auto-adjust lowers quality if the frame rate drops.'),
+        h('p', { class: 'hint' }, inRace ? 'Scenery density and lamp lights change with the next race.' : 'Auto-adjust lowers quality while the frame rate is low, never above your choice.'),
         h('h2', null, 'Sound'), volume('Master', 'master'), volume('Engine', 'engine'), volume('Effects', 'sfx'), volume('Music', 'music'),
         h('h2', null, 'Driving'), stepper('Drift assist', bool, s.driftAssist, onOff, (driftAssist) => set({ driftAssist })),
         stepper('Damage', ['full', 'visual', 'off'] as const, s.damage, (d) => ({ full: 'Affects handling', visual: 'Looks only', off: 'Off' })[d], (damage) => set({ damage })),

@@ -42,6 +42,8 @@ export class RaceManager {
   readonly events: RaceEvent[] = [];
   readonly racers: Racer[] = [];
   wrongWay = false;
+  /** Touge only: won by pulling clear, so the pass was not driven to the end. */
+  byGap = false;
   private count = 3.6;
   private lastCount = 4;
   private wrongTime = 0;
@@ -160,7 +162,7 @@ export class RaceManager {
       this.finish(config.mode === 'drift' ? 'finish' : 'timeout');
     } else if (config.mode === 'touge' && this.racers[1]) {
       const gap = player.progress - this.racers[1].progress;
-      if (gap > TOUGE_GAP) { player.finishTime = this.time; this.rank(); this.finish('finish'); }
+      if (gap > TOUGE_GAP) { this.byGap = true; player.finishTime = this.time; this.rank(); this.finish('finish'); }
       else if (gap < -TOUGE_GAP) this.finish('dropped');
     }
   }

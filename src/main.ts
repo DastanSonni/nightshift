@@ -19,6 +19,8 @@ boot().catch((error: unknown) => {
   console.error(error);
   const p = document.createElement('p');
   p.style.cssText = 'position:fixed;inset:0;display:grid;place-content:center;padding:2rem;text-align:center';
-  p.textContent = 'NIGHTSHIFT could not start. It needs a browser with WebGL 2 and hardware acceleration turned on.';
+  p.textContent = document.createElement('canvas').getContext('webgl2')
+    ? 'NIGHTSHIFT could not start. Reload the page. If that does not help, the browser console shows what went wrong.'
+    : 'NIGHTSHIFT could not start. It needs a browser with WebGL 2 and hardware acceleration turned on.';
   ui.replaceChildren(p);
 });

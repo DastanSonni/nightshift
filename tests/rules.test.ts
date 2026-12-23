@@ -94,6 +94,14 @@ describe('race rules', () => {
     expect(sim.race.end).toBe('dropped');
   });
 
+  it('touge battle won by a gap is marked as such', () => {
+    const sim = start({ mode: 'touge', track: 'touge', opponents: 1 }, [rival]);
+    sim.race.racers[1].progress = sim.race.player.progress - TOUGE_GAP - 5;
+    sim.race.update(FIXED_DT);
+    expect(sim.race.end).toBe('finish');
+    expect(sim.race.byGap).toBe(true);
+  });
+
   it('a wreck ends the race, except in free roam', () => {
     for (const [mode, end] of [['circuit', 'wrecked'], ['freeroam', null]] as [ModeId, string | null][]) {
       const sim = start({ mode });
@@ -165,6 +173,11 @@ describe('progression', () => {
     const again = new SaveManager(s);
     expect(again.data).toEqual(store.data);
     expect(again.data.wins).toBe(2);
+  });
+  it('keeps a touge record only for a full run of the pass', () => {
+    const p = new ProgressionSystem(new SaveManager(storage())), touge = config({ mode: 'touge', track: 'touge', opponents: 1 });
+    expect(p.settle(result({ config: touge, racers: 2, time: 30, byGap: true })).records).not.toContain('Battle time');
+    expect(p.settle(result({ config: touge, racers: 2, time: 95 })).records).toContain('Battle time');
   });
   it('pays less for a loss', () => {
     const p = new ProgressionSystem(new SaveManager(storage()));

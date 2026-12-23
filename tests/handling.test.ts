@@ -61,3 +61,14 @@ it('nitro adds speed', () => {
   boosted.run(5, { throttle: 1, nitro: true });
   expect(boosted.car.kmh).toBeGreaterThan(plain.car.kmh + 15);
 });
+
+it.each(['pitch', 'roll'] as const)('levels itself in the air (%s)', (axis) => {
+  for (const sign of [-1, 1]) {
+    const { car, run } = flatCar('kaze'), h = Math.sin(0.15) * sign;
+    car.teleport(0, 60, 0, 0);
+    car.body.setRotation({ x: axis === 'pitch' ? h : 0, y: 0, z: axis === 'roll' ? h : 0, w: Math.cos(0.15) }, true);
+    car.sync();
+    run(2);
+    expect(Math.acos(Math.min(1, car.up.y))).toBeLessThan(0.15);
+  }
+});

@@ -423,7 +423,7 @@ export class VehiclePhysics {
 
   private selfRight(dt: number): void {
     const w = this.body.angvel(), k = Math.exp(-1.2 * dt);
-    this.body.setAngvel({ x: w.x * k + -this.up.z * -1.6 * dt, y: w.y * k, z: w.z * k + -this.up.x * 1.6 * dt * -1 }, true);
+    this.body.setAngvel({ x: w.x * k - this.up.z * 1.6 * dt, y: w.y * k, z: w.z * k + this.up.x * 1.6 * dt }, true);
   }
 
   dispose(): void {

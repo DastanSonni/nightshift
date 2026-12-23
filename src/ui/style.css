@@ -229,7 +229,7 @@ legend { padding: 0; margin-bottom: 9px; color: var(--mute); }
 /* Touch */
 .touch { position: absolute; inset: 0; } .pad { position: static; pointer-events: auto; touch-action: none; width: 74px; height: 74px; border-radius: 50%; background: rgb(10 15 34 / 0.55); border: 2px solid rgb(238 241 255 / 0.38); text-align: center; font-weight: 700; } .pad.held { background: var(--sodium); color: #1a0d00; } .pad svg { width: 38px; fill: none; stroke: currentColor; stroke-width: 3; vertical-align: middle; }
 .touch .steer { position: absolute; left: 18px; bottom: 20px; display: flex; gap: 16px; } .touch .steer .pad { width: 92px; height: 92px; } .touch .pedals { position: absolute; right: 18px; bottom: 20px; display: grid; grid-template-columns: 1fr 1fr; gap: 12px; } .touch .extras { position: absolute; top: 12px; left: 50%; transform: translateX(-50%); display: flex; gap: 8px; } .pad.small { width: auto; height: 36px; padding: 0 14px; border-radius: 18px; font-size: 0.84rem; }
-.hud:has(.touch) .hud-map { bottom: auto; top: 124px; } .hud:has(.touch) .hud-map > svg:first-child { width: 100px; height: 84px; } .hud:has(.touch) .gauge { right: 50%; transform: translateX(50%); width: 116px; } .hud:has(.touch) .gear { font-size: 20px; } .hud:has(.touch) .digits { font-size: 39px; } .hud:has(.touch) .unit { font-size: 0.6rem; } .hud:has(.touch) .drift { top: 20%; }
+.hud:has(.touch) .hud-map { bottom: auto; top: 124px; } .hud:has(.touch) .hud-map > svg:first-child { width: 100px; height: 84px; } .hud:has(.touch) .gauge { right: 204px; bottom: 14px; width: 116px; } .hud:has(.touch) .gear { font-size: 20px; } .hud:has(.touch) .digits { font-size: 39px; } .hud:has(.touch) .unit { font-size: 0.6rem; } .hud:has(.touch) .drift { top: 20%; }
 
 @media (max-width: 860px) {
   .menu-item .note { display: none; }
@@ -239,6 +239,11 @@ legend { padding: 0; margin-bottom: 9px; color: var(--mute); }
   .bench { left: var(--edge); width: auto; top: 46%; padding: 14px; } .bench .spec { display: none; }
   .track-row { grid-template-columns: 96px 1fr; } .track-row dl { display: none; } .shifts button { grid-template-columns: 1fr; gap: 6px; }
   .main { background: linear-gradient(transparent, rgb(6 9 24 / 0.75) 45%); }
+}
+/* Upright phones: the dial sits above the steering pads, clear of the car, and the small buttons leave the clock alone. */
+@media (max-width: 520px) and (orientation: portrait) {
+  .hud:has(.touch) .gauge { left: 37px; right: auto; bottom: 106px; } .touch .extras { top: 218px; left: 12px; transform: none; }
+  .touch .steer { left: 12px; gap: 10px; } .touch .steer .pad { width: 78px; height: 78px; } .touch .pedals { right: 12px; }
 }
 @media (max-height: 520px) {
   .bench .spec { display: none; } .bench { top: 74px; bottom: 10px; left: auto; width: min(400px, 48vw); padding: 10px 14px; }

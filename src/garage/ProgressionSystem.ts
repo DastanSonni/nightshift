@@ -14,6 +14,8 @@ export interface RaceResult {
   time: number;
   bestLap: number;
   driftScore: number;
+  /** Touge battle won before the end of the pass; the time is not a record. */
+  byGap?: boolean;
 }
 export interface Reward {
   credits: number; rep: number; xp: number;
@@ -110,7 +112,7 @@ export class ProgressionSystem {
     if (mode !== 'freeroam') {
       beat(recordKey(track, 'lap'), r.bestLap, true, 'Best lap');
       if (mode === 'drift') beat(recordKey(track, 'drift'), r.driftScore, false, 'Drift score');
-      if (!r.failed && mode === 'touge') beat(recordKey(track, 'touge'), r.time, true, 'Battle time');
+      if (!r.failed && !r.byGap && mode === 'touge') beat(recordKey(track, 'touge'), r.time, true, 'Battle time');
     }
 
     const level = levelFor(d.xp), locked = (Object.keys(CARS) as CarId[]).filter((id) => !this.carUnlocked(id));

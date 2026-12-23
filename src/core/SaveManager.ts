@@ -1,7 +1,11 @@
 import type { CarId, CarSetup, GameSettings, Quality, RaceConfig } from './types';
+import { CAREER } from '../data/career';
 import { CAR_ORDER } from '../data/cars';
-import { defaultSetup } from '../data/parts';
-import type { CameraMode } from './CameraController';
+import { defaultSetup, VISUAL_PARTS } from '../data/parts';
+import { QUALITY } from '../data/quality';
+import { TRACK_ORDER } from '../data/tracks';
+import { CAMERA_MODES, type CameraMode } from './CameraController';
+import { clamp, clamp01 } from './math';
 
 export interface SaveData {
   version: 1;
@@ -46,18 +50,66 @@ function repair<T>(base: T, saved: unknown): T {
   return typeof saved === typeof base && !(typeof saved === 'number' && !isFinite(saved)) ? (saved as T) : base;
 }
 
+const oneOf = <T>(value: T, allowed: readonly T[], fallback: T): T => (allowed.includes(value) ? value : fallback);
+const colour = (value: string, fallback: string) => (/^#[0-9a-f]{6}$/i.test(value) ? value : fallback);
+
+function checkSetup(s: CarSetup, base: CarSetup): void {
+  for (const k of Object.keys(base.perf) as (keyof CarSetup['perf'])[]) s.perf[k] = clamp(Math.floor(s.perf[k]), 0, 3);
+  const v = s.visual, stock = base.visual;
+  for (const { id, options } of VISUAL_PARTS) v[id] = oneOf(v[id], options.map((_, i) => i), stock[id]);
+  v.body = colour(v.body, stock.body);
+  v.rimColor = colour(v.rimColor, stock.rimColor);
+  v.neon = v.neon && colour(v.neon, stock.neon);
+  v.lowering = clamp01(v.lowering);
+  v.tint = clamp01(v.tint);
+  s.owned = s.owned.filter((key) => typeof key === 'string');
+}
+
+/** `repair` guarantees the types; this guarantees every value is one the game knows. */
+function check(d: SaveData, base: SaveData): SaveData {
+  for (const k of ['credits', 'rep', 'xp', 'races', 'wins'] as const) d[k] = Math.max(0, d[k]);
+  d.cars = [...new Set(d.cars)].filter((id) => CAR_ORDER.includes(id));
+  if (!d.cars.length) d.cars = base.cars;
+  d.car = oneOf(d.car, d.cars, d.cars.includes(base.car) ? base.car : d.cars[0]);
+  for (const id of CAR_ORDER) checkSetup(d.setups[id], base.setups[id]);
+  d.records = Object.fromEntries(Object.entries(d.records).filter(([, v]) => typeof v === 'number' && isFinite(v)));
+  d.career = d.career.filter((id) => CAREER.some((e) => e.id === id));
+  d.camera = oneOf(d.camera, CAMERA_MODES, base.camera);
+  const s = d.settings, r = d.race;
+  s.quality = oneOf(s.quality, Object.keys(QUALITY) as Quality[], base.settings.quality);
+  s.damage = oneOf(s.damage, ['full', 'visual', 'off'], base.settings.damage);
+  for (const k of ['master', 'engine', 'sfx', 'music'] as const) s[k] = clamp01(s[k]);
+  r.mode = oneOf(r.mode, ['circuit', 'touge', 'drift', 'timeattack', 'freeroam'], base.race.mode);
+  r.track = oneOf(r.track, TRACK_ORDER, base.race.track);
+  r.weather = oneOf(r.weather, ['clear', 'rain', 'fog'], base.race.weather);
+  r.difficulty = oneOf(r.difficulty, ['rookie', 'pro', 'legend'], base.race.difficulty);
+  r.laps = clamp(Math.round(r.laps), 1, 5);
+  r.opponents = clamp(Math.round(r.opponents), 0, 5);
+  return d;
+}
+
+type Store = Pick<Storage, 'getItem' | 'setItem' | 'removeItem'>;
+
+/** Reading `localStorage` throws when the browser blocks site data; play on without saving then. */
+export function browserStorage(): Store {
+  try {
+    return localStorage;
+  } catch {
+    return { getItem: () => null, setItem: () => undefined, removeItem: () => undefined };
+  }
+}
+
 export class SaveManager {
   data: SaveData;
 
-  constructor(private readonly storage: Pick<Storage, 'getItem' | 'setItem' | 'removeItem'>, private readonly touch = false) {
+  constructor(private readonly storage: Store, private readonly touch = false) {
     this.data = freshSave(touch);
     try {
       const raw = storage.getItem(KEY);
-      if (raw) this.data = repair(this.data, JSON.parse(raw));
+      if (raw) this.data = check(repair(this.data, JSON.parse(raw)), freshSave(touch));
     } catch {
       // Unreadable save or blocked storage: start fresh rather than refuse to run.
     }
-    if (!this.data.cars.includes(this.data.car)) this.data.car = this.data.cars[0] ?? 'kaze';
   }
 
   save(): void {

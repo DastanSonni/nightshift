@@ -1,5 +1,6 @@
 import type { AudioManager } from '../audio/AudioManager';
 import { h } from './dom';
+import { HeldKeys } from './HeldKeys';
 
 export interface Screen { el: HTMLElement; /** Escape or gamepad B. */ back?: () => void; dispose?: () => void }
 
@@ -11,11 +12,16 @@ export class UIManager {
   private readonly layer: HTMLElement;
   private readonly toastEl: HTMLElement;
   private toastTimer = 0;
+  private readonly held = new HeldKeys();
 
   constructor(readonly root: HTMLElement, private readonly audio: AudioManager) {
     this.layer = h('div', { class: 'layer' });
     this.toastEl = h('div', { class: 'toast', role: 'status' });
     root.append(this.layer, this.toastEl);
+    // Capture phase: decide before any button sees the key.
+    addEventListener('keydown', (e) => { if (this.held.down(e.code)) e.preventDefault(); }, true);
+    addEventListener('keyup', (e) => { if (this.held.up(e.code)) e.preventDefault(); }, true);
+    addEventListener('blur', () => this.held.clear());
     addEventListener('keydown', (e) => {
       // A key the game already used, such as Escape to pause, is not also a menu command.
       if (!this.current || e.defaultPrevented) return;
@@ -33,6 +39,7 @@ export class UIManager {
   show(screen: Screen | null, focus = true): void {
     const old = this.current;
     this.current = screen;
+    this.held.screenChanged();
     if (old) {
       old.dispose?.();
       old.el.classList.add('leaving');

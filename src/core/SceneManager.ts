@@ -6,6 +6,7 @@ import type { Texture } from 'three';
 import { QUALITY, type QualityProfile } from '../data/quality';
 import { PostFX } from '../fx/PostFX';
 import { WetReflection } from '../fx/WetReflection';
+import { renderScale } from './renderScale';
 import type { Quality } from './types';
 
 export type EnvironmentId = 'city' | 'mountain' | 'industrial' | 'garage';
@@ -44,7 +45,7 @@ export class SceneManager {
   applyQuality(q: Quality): void {
     this.quality = q;
     const p = this.profile, w = Math.max(1, innerWidth), h = Math.max(1, innerHeight);
-    this.renderer.setPixelRatio(p.pixelRatio <= 1 ? p.pixelRatio * Math.min(devicePixelRatio, 1) : Math.min(devicePixelRatio, p.pixelRatio));
+    this.renderer.setPixelRatio(renderScale(p.pixelRatio, w, h, devicePixelRatio));
     this.renderer.setSize(w, h, false);
     this.renderer.shadowMap.enabled = p.shadowSize > 0;
     this.camera.aspect = w / h;

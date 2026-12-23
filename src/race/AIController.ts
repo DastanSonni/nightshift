@@ -25,13 +25,20 @@ export const TRAITS: Record<Personality, Traits> = {
   drifter: { corner: 0.95, braking: 0.84, passGap: 2.8, block: 0.1, errors: 2, slide: 0.85 },
 };
 
-const SKILL: Record<Difficulty, number> = { rookie: 0.86, pro: 0.95, legend: 1.02 };
+/** `corner` scales the grip used, `straight` the top speed reached and `gas` how hard the throttle is pressed. */
+const SKILL: Record<Difficulty, { corner: number; straight: number; gas: number }> = {
+  rookie: { corner: 0.76, straight: 0.88, gas: 0.8 },
+  pro: { corner: 0.95, straight: 1, gas: 1 },
+  legend: { corner: 1.1, straight: 1, gas: 1 },
+};
 
 /** Drives through the same Controls the player uses; it gets no physics of its own. */
 export class AIController {
   private readonly speedPlan: Float32Array;
   private readonly traits: Traits;
   private readonly skill: number;
+  private readonly straight: number;
+  private readonly gas: number;
   private offset = 0;
   private mistake = 0;
   private wobble = 0;
@@ -44,7 +51,10 @@ export class AIController {
     difficulty: Difficulty, surfaceGrip: number, private readonly random: () => number,
   ) {
     this.traits = TRAITS[personality];
-    this.skill = SKILL[difficulty] * (0.985 + random() * 0.03);
+    const { corner, straight, gas } = SKILL[difficulty];
+    this.skill = corner * (0.985 + random() * 0.03);
+    this.straight = straight;
+    this.gas = gas;
     this.speedPlan = this.planSpeeds(surfaceGrip);
     this.wobble = random() * 10;
   }
@@ -53,7 +63,7 @@ export class AIController {
   private planSpeeds(surfaceGrip: number): Float32Array {
     const { path, traits, skill } = this, { spec } = this.car, n = path.count;
     const mu = spec.grip * surfaceGrip * 11.5;
-    const plan = new Float32Array(n), top = spec.maxSpeed / 3.6;
+    const plan = new Float32Array(n), top = (spec.maxSpeed / 3.6) * this.straight;
     for (let i = 0; i < n; i++) {
       const k = Math.max(Math.abs(path.lineCurvature[i]), 1e-4);
       plan[i] = Math.min(top, Math.sqrt((mu * 0.82 * traits.corner * skill) / k));
@@ -121,7 +131,7 @@ export class AIController {
     target = Math.min(target, Math.max(follow, 5));
     if (Math.abs(road.lat) > path.halfWidth) target = Math.min(target, 20);
     const error = target - v;
-    controls.throttle = error > 0 ? clamp01(0.35 + error * 0.4) : 0;
+    controls.throttle = error > 0 ? Math.min(this.gas, 0.35 + error * 0.4) : 0;
     controls.brake = error < -0.8 ? clamp01(-error * 0.28) : 0;
 
     // Specialists flick the car into medium corners.
