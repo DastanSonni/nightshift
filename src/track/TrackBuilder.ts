@@ -296,10 +296,14 @@ export class TrackBuilder {
     }
   }
 
+  private nearest: { l: TrackBuilder['lamps'][number]; d: number }[] | null = null;
   updateLights(s: number): void {
     if (!this.lights.length || !this.lamps.length) return;
     const L = this.path.length;
-    const near = this.lamps.map((l) => ({ l, d: Math.abs(loopDelta(l.s, s + 7, L)) })).sort((a, b) => a.d - b.d);
+    // Runs every frame: one list is kept and sorted in place.
+    const near = (this.nearest ??= this.lamps.map((l) => ({ l, d: 0 })));
+    for (const n of near) n.d = Math.abs(loopDelta(n.l.s, s + 7, L));
+    near.sort((a, b) => a.d - b.d);
     this.lights.forEach((light, i) => {
       const n = near[i];
       if (!n) { light.intensity = 0; return; }

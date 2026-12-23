@@ -46,10 +46,19 @@ export class PostFX {
   /** Photo mode's own settings; the defaults leave the picture alone. */
   readonly grade = { glow: 1, mono: 0, tint: new Vector3(1, 1, 1) };
   private time = 0;
+  private built: { scene: Scene; camera: Camera; key: string } | null = null;
 
   constructor(private readonly renderer: WebGLRenderer) {}
 
   configure(scene: Scene, camera: Camera, q: QualityProfile, width: number, height: number): void {
+    const key = `${q.bloom}:${q.screenFx}:${q.msaa}`, { built, composer: old } = this;
+    if (old && built?.scene === scene && built.camera === camera && built.key === key) {
+      // Only the window changed: resize the buffers instead of building every pass again.
+      old.setPixelRatio(this.renderer.getPixelRatio());
+      old.setSize(width, height);
+      return;
+    }
+    this.built = { scene, camera, key };
     // The composer frees only its own buffers; each pass has to be freed separately.
     this.composer?.passes.forEach((p) => p.dispose());
     this.composer?.dispose();

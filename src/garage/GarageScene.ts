@@ -140,7 +140,8 @@ export class GarageScene {
     this.drag *= Math.exp(-6 * dt);
     this.reveal = damp(this.reveal, 0, 5, dt);
     this.model?.pulseNeon(this.time);
-    const portrait = camera.aspect < 1, goal = { menu: { r: 6.3, h: 1.15, x: -1.35 }, tune: { r: 7.1, h: 1.6, x: 1.75 }, select: { r: 6.3, h: 1.35, x: 0 } }[this.view];
+    // On a phone held sideways the panels take more of the picture, so the car moves further out of their way.
+    const portrait = camera.aspect < 1, wide = camera.aspect > 1.95, goal = { menu: { r: 6.3, h: 1.15, x: -1.35 }, tune: { r: wide ? 8 : 7.1, h: 1.6, x: wide ? 3 : 1.75 }, select: { r: wide ? 7.6 : 6.3, h: 1.35, x: 0 } }[this.view];
     const o = this.orbit;
     o.radius = damp(o.radius, goal.r * (portrait ? 1.75 : 1), 3, dt);
     o.height = damp(o.height, goal.h + this.dragY, 4, dt);
@@ -151,8 +152,10 @@ export class GarageScene {
     camera.up.set(0, 1, 0);
     // Slide the car sideways in frame to leave room for the interface.
     const right = new Vector3(Math.cos(o.azimuth), 0, -Math.sin(o.azimuth));
-    camera.lookAt(right.multiplyScalar(o.shiftX).setY(portrait ? 0.1 : 0.62));
-    if (camera.fov !== 42) { camera.fov = 42; camera.updateProjectionMatrix(); }
+    camera.lookAt(right.multiplyScalar(o.shiftX).setY(portrait ? (this.view === 'select' ? -0.9 : -1.5) : wide && this.view === 'select' ? 0 : 0.62));
+    // Upright phones: a wider lens fits the whole car, held above the panels.
+    const fov = portrait ? 56 : 42;
+    if (camera.fov !== fov) { camera.fov = fov; camera.updateProjectionMatrix(); }
     this.stage.setMirrorPlane(new Vector3(0, 0, 0), new Vector3(0, 1, 0));
     this.stage.useMirror = true;
   }

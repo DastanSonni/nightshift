@@ -15,6 +15,8 @@ export interface RaceResult {
   time: number;
   bestLap: number;
   driftScore: number;
+  /** Best single drift chain. */
+  bestChain?: number;
   /** Touge battle won before the end of the pass; the time is not a record. */
   byGap?: boolean;
   /** Time of a lap from this race that is now the ghost. */

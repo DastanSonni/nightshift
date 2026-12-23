@@ -126,6 +126,8 @@ export class AudioManager {
     this.tone(this.sfxBus, 'sine', f, f, 0.3, go ? 0.75 : 0.25);
   }
   bank(level: number): void { [0, 4, 7].forEach((n, i) => this.tone(this.sfxBus, 'triangle', 523 * 2 ** ((n + level) / 12), 523 * 2 ** ((n + level) / 12), 0.15, 0.22, i * 0.055)); }
+  /** A slide linked to the last one; climbs with the multiplier. */
+  link(level: number): void { const f = 523 * 2 ** ((level * 2) / 12); this.tone(this.sfxBus, 'triangle', f, f * 1.5, 0.12, 0.14); }
   lost(): void { this.tone(this.sfxBus, 'sawtooth', 260, 90, 0.14, 0.32); }
   win(): void { [0, 4, 7, 12, 16, 19, 24].forEach((n, i) => { this.tone(this.musicBus, 'sawtooth', 261.6 * 2 ** (n / 12), 261.6 * 2 ** (n / 12), 0.12, 0.9, i * 0.105); this.tone(this.musicBus, 'square', 130.8 * 2 ** (n / 12), 130.8 * 2 ** (n / 12), 0.06, 0.7, i * 0.105); }); }
   lose(): void { [7, 3, 0, -5].forEach((n, i) => this.tone(this.musicBus, 'sawtooth', 220 * 2 ** (n / 12), 220 * 2 ** ((n - 0.4) / 12), 0.14, 0.75, i * 0.26)); }

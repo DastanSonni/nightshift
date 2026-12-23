@@ -19,6 +19,7 @@ import { Simulation, type RivalSetup } from '../race/Simulation';
 import { LoadedTrack } from '../track/TrackManager';
 import { Hud } from '../ui/Hud';
 import * as screens from '../ui/screens';
+import { shortfall, standings } from '../race/standings';
 import { photoScreen, plainLook, type PhotoLook, type PhotoScreen, type Tone } from '../ui/photoScreen';
 import { replayScreen, type ReplayScreen } from '../ui/replayScreen';
 import type { GameApi, ScreenId } from '../ui/screens';
@@ -54,6 +55,8 @@ interface Session {
   tape: ReplayRecorder | null;
   replay: Replay | null;
   photo: Photo | null;
+  /** Refreshes the finishing order on the results screen while rivals are still out. */
+  board: (() => void) | null;
   ghost: { run: GhostRun; model: GhostModel } | null;
   challenge: ChallengeTracker | null;
 }
@@ -221,6 +224,7 @@ export class Game implements GameApi {
   }
 
   private async prepare(config: RaceConfig): Promise<void> {
+    const again = JSON.stringify(this.session?.config) === JSON.stringify(config);
     this.input.driving = false;
     this.audio.music.play('off');
     this.ui.show(screens.loading(config));
@@ -252,8 +256,10 @@ export class Game implements GameApi {
     const sounds = sim.vehicles.map((v) => new VehicleAudio(this.audio, v, config.weather === 'rain'));
     const tape = config.mode === 'freeroam' ? null : new ReplayRecorder(sim.vehicles);
     sim.onStep = () => { tape?.step(); ghost?.run.step(); challenge?.step(); };
-    this.session = { config, sim, hud, models, sounds, effects, settled: false, after: 0, tape, replay: null, photo: null, ghost, challenge };
+    this.session = { config, sim, hud, models, sounds, effects, settled: false, after: 0, tape, replay: null, photo: null, ghost, challenge, board: null };
     this.camera.snap(world.path.headingAt(sim.player.road.s));
+    // The opening shot plays once; trying the same race again goes straight to it.
+    if (!again && !matchMedia('(prefers-reduced-motion: reduce)').matches) this.camera.present(sim.player.road.lat);
     this.updateView(0.016);
     await Promise.race([
       this.stage.renderer.compileAsync(world.scene, this.stage.camera),
@@ -319,7 +325,9 @@ export class Game implements GameApi {
     const s = this.session;
     if (!s) return;
     const roaming = s.config.mode === 'freeroam';
+    const { race } = s.sim, { mode, laps, track } = s.config, lap = mode === 'circuit' && laps > 1 ? `, lap ${Math.min(race.player.lap, laps)} of ${laps}` : '';
     this.ui.show(screens.pause({
+      where: `${TRACKS[track].name}${lap}${race.racers.length > 1 ? `, place ${race.player.position} of ${race.racers.length}` : ''}`,
       roaming,
       resume: () => {
         this.state = s.sim.race.phase === 'countdown' ? 'countdown' : 'racing';
@@ -358,7 +366,7 @@ export class Game implements GameApi {
     const { race, player } = s.sim, me = race.player, failed = race.end === 'finish' || race.end === null ? null : race.end;
     const result: RaceResult = {
       config: s.config, failed, position: failed ? race.racers.length : me.position, racers: race.racers.length, time: me.finishTime || race.time,
-      won: !failed && race.racers.length > 1 && me.position === 1, bestLap: me.bestLap, driftScore: Math.round(player.drift.total), byGap: race.byGap, ghostLap: s.ghost?.run.saved, challengeValue: s.challenge?.value,
+      won: !failed && race.racers.length > 1 && me.position === 1, bestLap: me.bestLap, driftScore: Math.round(player.drift.total), bestChain: player.drift.best, byGap: race.byGap, ghostLap: s.ghost?.run.saved, challengeValue: s.challenge?.value,
     };
     const reward = this.progress.settle(result);
     this.state = failed ? 'gameover' : 'finished';
@@ -369,7 +377,9 @@ export class Game implements GameApi {
     this.audio.music.play('menu');
     const ended = this.state, show = () => {
       this.state = ended;
-      this.ui.show(screens.results(result, reward, { restart: () => this.start(s.config), replay: () => this.watch(s, show), garage: () => this.leave('garage'), menu: () => this.leave(s.config.careerEvent ? 'career' : s.config.challenge ? 'challenges' : 'main') }));
+      const screen = screens.results(result, reward, { save: this.save, order: () => standings(race, failed), behind: failed ? null : shortfall(race), restart: () => this.start(s.config), replay: () => this.watch(s, show), garage: () => this.leave('garage'), menu: () => this.leave(s.config.careerEvent ? 'career' : s.config.challenge ? 'challenges' : 'main') });
+      s.board = screen.update;
+      this.ui.show(screen);
     };
     show();
   }
@@ -517,6 +527,7 @@ export class Game implements GameApi {
         else Object.assign(this.input.controls, { throttle: 0, brake: 0.6, nitro: false });
         if (s.after > 1.6) this.settle(s);
       }
+      s.board?.();
       this.watchFrameRate(raw);
     }
     this.stage.render(dt);
@@ -535,6 +546,7 @@ export class Game implements GameApi {
     race.events.length = 0;
     for (const e of player.drift.events) {
       if (e.type === 'bank') { hud.notify(`+${e.points.toLocaleString('en-US')} drift`, 'good'); this.audio.bank(Math.min(e.multiplier, 7)); }
+      else if (e.type === 'link') { hud.link(); this.audio.link(e.multiplier); }
       else if (e.type === 'lost') { hud.notify('Drift lost', 'bad'); this.audio.lost(); }
     }
     player.drift.events.length = 0;

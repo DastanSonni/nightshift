@@ -62,11 +62,11 @@ export class Hud {
     const right = h('div', { class: 'hud-right' });
     if (mode === 'drift' || mode === 'timeattack') right.append(h('div', { class: 'clock' }, t('clock', 'big')));
     if (race) right.append(row('Time', 'time'));
-    if (race && mode !== 'drift') right.append(row('Best lap', 'best'));
+    if (race && mode !== 'drift') right.append((this.bestRow = row('Best lap', 'best')));
     if (ghost) right.append((this.ghostRow = row('Ghost', 'ghost')));
     if (race && mode !== 'drift') right.append(row('To finish', 'eta'));
     if (mode === 'drift') right.append(row('Score', 'total'));
-    else right.append(row('Drift', 'total'));
+    else right.append((this.driftRow = row('Drift', 'total')));
 
     this.drift = h('div', { class: 'drift' }, h('div', { class: 'chain' }, t('chain', 'points'), t('mult', 'mult')), h('div', { class: 'link' }, (this.linkBar = h('i', null))), t('driftNote', 'note'));
     this.center = h('div', { class: 'center', 'aria-live': 'assertive' });
@@ -84,6 +84,8 @@ export class Hud {
 
   private gapMark: HTMLElement | null = null;
   private ghostRow: HTMLElement | null = null;
+  private bestRow: HTMLElement | null = null;
+  private driftRow: HTMLElement | null = null;
   private ghostDot: SVGCircleElement | null = null;
   private linkBar: HTMLElement;
 
@@ -138,6 +140,14 @@ export class Hud {
     this.toastTimer = 2;
   }
 
+  /** The multiplier went up. */
+  link(): void {
+    const m = this.text.get('mult')!;
+    m.classList.remove('bump');
+    void m.offsetWidth;
+    m.classList.add('bump');
+  }
+
   update(dt: number): void {
     const { sim, config } = this, { race, player } = sim, me = race.player, p = player.physics;
     this.shownSpeed = damp(this.shownSpeed, p.kmh, 14, dt);
@@ -161,7 +171,10 @@ export class Hud {
     this.set('field', `/${race.racers.length}`);
     this.set('lap', `${Math.min(me.lap, config.laps)} / ${config.laps}`);
     this.set('time', formatTime(race.time).slice(0, -1));
-    this.set('best', isFinite(me.bestLap) ? formatTime(me.bestLap) : '--');
+    this.set('best', formatTime(me.bestLap));
+    // Rows appear once they have something to say.
+    if (this.bestRow) this.toggle(this.bestRow, 'off', !isFinite(me.bestLap));
+    if (this.driftRow) this.toggle(this.driftRow, 'off', player.drift.total < 1);
     this.set('eta', race.phase === 'countdown' ? '--' : formatTime(race.timeToFinish()).slice(0, -4));
     if (isFinite(race.clock)) {
       this.set('clock', race.clock.toFixed(1));

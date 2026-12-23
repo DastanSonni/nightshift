@@ -29,6 +29,23 @@ export function partPrice(part: PerfPart, currentStage: number): number | null {
   return currentStage >= MAX_STAGE ? null : PERF_PARTS.find((p) => p.id === part)!.prices[currentStage];
 }
 
+/** What changes between two specs, in words, biggest first as the player feels it. */
+export function gains(a: VehicleSpec, b: VehicleSpec): string[] {
+  const out: string[] = [], n = (from: number, to: number, unit: string) => { const d = Math.round(to) - Math.round(from); if (d) out.push(`${d > 0 ? '+' : '−'}${Math.abs(d)} ${unit}`); };
+  const pct = (from: number, to: number, what: string) => n(100, (to / from) * 100, what);
+  n(a.enginePower * 1.36, b.enginePower * 1.36, 'hp');
+  n(a.torque, b.torque, 'Nm');
+  n(a.maxSpeed, b.maxSpeed, 'km/h');
+  n(a.grip * 100, b.grip * 100, 'grip');
+  n(a.brakePower * 10, b.brakePower * 10, 'braking');
+  if (b.shiftTime < a.shiftTime) out.push(`shifts ${Math.round((a.shiftTime - b.shiftTime) * 1000)} ms quicker`);
+  pct(a.acceleration, b.acceleration, '% pull');
+  pct(a.steeringSensitivity, b.steeringSensitivity, '% steering response');
+  pct(a.nitroCapacity, b.nitroCapacity, '% nitro');
+  pct(a.nitroPower, b.nitroPower, '% nitro kick');
+  return out.map((s) => s.replace(' %', '%'));
+}
+
 /** One number for comparing cars, on the same scale for every setup. */
 export function rating(s: VehicleSpec): number {
   const powerToWeight = (s.enginePower * s.acceleration * 1000) / s.mass;

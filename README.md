@@ -54,11 +54,12 @@ Phones and tablets get on-screen buttons.
 - **Cars:** Hachi, Kaze R, Brute and Vanta, each with its own physics profile.
 - **Driving:** weight transfer, suspension, gears, controllable slides, and damage that dents the body and hurts handling.
 - **Rivals:** aggressive, balanced, defensive and drifting drivers.
+- **Results:** the full finishing order with gaps, medal targets, progress to the next level and the next car.
 - **Replay:** watch any car after a race from rear, side, top or cinematic cameras, with slow motion and seeking.
 - **Ghost:** race a translucent car driving your best lap for that track and weather, with the gap in seconds.
 - **Challenges:** nine of them, from clean races to near misses, each with bronze, silver and gold.
 - **Photo mode:** open it from the pause menu. Free camera, lens and tilt, three times of night, any weather, light and colour settings, and saving to PNG.
-- **Garage:** paint, rims, body kit, exhaust, ride height, tint, underglow, and seven performance parts with three stages each.
+- **Garage:** paint, rims, body kit, exhaust, ride height, tint, underglow, and seven performance parts with three stages each. Every upgrade shows what it adds, and any car can be compared with yours before you buy it.
 - **Quality:** Low to Ultra. The game steps down by itself if the frame rate drops.
 
 Progress is saved in the browser's local storage.

@@ -15,6 +15,8 @@ const RIGS: Record<'chase' | 'close' | 'drift', Rig> = {
   drift: { distance: 6.3, height: 1.75, look: 0.85, ahead: 3, fov: 68, follow: 5.5, swing: 0.95 },
 };
 
+/** Length of the sweep round the car during the countdown, s. It ends before the lights do. */
+const INTRO = 2.5;
 const TUNNEL_ROOF = 5, probe: Projection = { index: 0, s: 0, lat: 0, y: 0 };
 /** Pull a camera that swung through a tunnel wall or roof back inside. `s` is where the car is on the lap. */
 export function keepInTunnel(path: TrackPath, s: number, pos: Vector3): void {
@@ -48,6 +50,8 @@ export class CameraController {
   private readonly quat = new Quaternion();
   private readonly rig: Rig = { ...RIGS.chase };
   private orbit = 0;
+  private intro = 0;
+  private introSide = 1;
   /** Vertical spring that dips the view when the car lands. */
   private dip = 0;
   private dipSpeed = 0;
@@ -63,6 +67,7 @@ export class CameraController {
     this.fromPos.copy(this.camera.position);
     this.fromQuat.copy(this.camera.quaternion);
     this.blend = 0;
+    this.intro = 0;
     this.mode = mode;
   }
 
@@ -71,9 +76,12 @@ export class CameraController {
     this.yaw = yaw;
     this.blend = 1;
     this.surge = this.roll = this.shake = 0;
-    this.orbit = this.dip = this.dipSpeed = 0;
+    this.orbit = this.dip = this.dipSpeed = this.intro = 0;
     if (this.mode !== 'hood' && this.mode !== 'cockpit') Object.assign(this.rig, RIGS[this.mode]);
   }
+
+  /** Open the race from the front of the car. @param lat where the car stands; the camera keeps to the open side */
+  present(lat: number): void { this.intro = INTRO; this.introSide = lat > 0 ? -1 : 1; }
 
   hit(strength: number): void {
     if (this.shakeEnabled) this.shake = Math.min(1.2, this.shake + strength * 0.055);
@@ -102,7 +110,18 @@ export class CameraController {
       this.target.copy(root.position).setY(root.position.y + 0.7);
       this.camera.up.set(0, 1, 0);
       keepInTunnel(path, car.road.s, this.pos);
+      this.lookAt(this.pos, this.target);
+      // Leave the left of a wide screen to the results.
+      if (this.camera.aspect > 1.2) this.helper.rotateY(0.26);
+      this.quat.copy(this.helper.quaternion);
+    } else if (this.intro > 0) {
+      const t = 1 - this.intro / INTRO, e = t * t * (3 - 2 * t), a = this.yaw + this.introSide * lerp(2.55, 0.3, e), r = lerp(4.5, 5.6, e);
+      this.pos.set(root.position.x + Math.sin(a) * r, root.position.y + lerp(0.6, 1.9, e), root.position.z + Math.cos(a) * r);
+      this.target.copy(root.position).addScaledVector(physics.forward, e * 2);
+      this.target.y += lerp(0.55, 0.9, e);
       this.quat.copy(this.lookAt(this.pos, this.target));
+      // From here the usual blend carries the view into whichever camera is chosen.
+      if ((this.intro -= dt) <= 0) { this.camera.position.copy(this.pos); this.camera.quaternion.copy(this.quat); this.setMode(this.mode); }
     } else if (inside) {
       const local = this.mode === 'hood' ? model.hood : model.eye;
       this.pos.copy(local).applyQuaternion(root.quaternion).add(root.position);
