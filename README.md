@@ -2,6 +2,8 @@
 
 A 3D street racing game that runs in the browser. Three tracks, four cars, one long night.
 
+**[Play it in your browser](https://dastansonni.github.io/nightshift/)**
+
 ![Tokyo Night in the rain](docs/tokyo.jpg)
 
 | | |
@@ -75,7 +77,7 @@ TypeScript, [Three.js](https://threejs.org), [Rapier](https://rapier.rs) and Web
 
 ## По-русски
 
-NIGHTSHIFT: 3D-гонки по ночным улицам прямо в браузере. Пять режимов, три трассы, четыре машины, карьера, тюнинг и дрифт с комбо. Все модели, текстуры и звуки создаются кодом.
+NIGHTSHIFT: 3D-гонки по ночным улицам прямо в браузере. Пять режимов, три трассы, четыре машины, карьера, тюнинг и дрифт с комбо. [Играть в браузере](https://dastansonni.github.io/nightshift/). Все модели, текстуры и звуки создаются кодом.
 
 ```bash
 npm install
