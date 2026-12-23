@@ -82,6 +82,8 @@ export class VehiclePhysics {
   accelG = 0;
   /** Launch hold: engine revs but the car does not move. */
   frozen = false;
+  /** Downward speed of a touchdown since the last render frame, m/s. The camera reads and clears it. */
+  landing = 0;
 
   private readonly ray = new RAPIER.Ray({ x: 0, y: 0, z: 0 }, { x: 0, y: -1, z: 0 });
   private readonly gearSpeeds: number[];
@@ -93,6 +95,7 @@ export class VehiclePhysics {
   private readonly t = Array.from({ length: 8 }, () => new Vector3());
   private lastSpeed = 0;
   private reverseHold = 0;
+  private airTime = 0;
 
   constructor(private readonly physics: PhysicsWorld, readonly spec: VehicleSpec, readonly dims: CarDims) {
     const { mass } = spec, { length: l, width: w } = dims;
@@ -216,12 +219,16 @@ export class VehiclePhysics {
       wheel.contact.copy(down).multiplyScalar(hit.timeOfImpact).add(origin);
       wheel.normal.set(hit.normal.x, hit.normal.y, hit.normal.z);
       this.velocityAt(wheel.contact, vel);
-      let load = this.spring * (compression + sag) - this.damper * vel.dot(wheel.normal);
-      if (compression > 0.1) load += this.spring * 5 * (compression - 0.1);
+      const rise = vel.dot(wheel.normal);
+      // Stiffer on the way out, and bump stops that swallow energy, so a landing ends on the road.
+      let load = this.spring * (compression + sag) - this.damper * (rise > 0 ? 1.9 : 1) * rise;
+      if (compression > 0.1) load += this.spring * (rise > 0 ? 1 : 5) * (compression - 0.1);
       wheel.load = clamp(load, 0, spec.mass * 40);
       force.copy(wheel.normal).multiplyScalar(wheel.load);
       body.addForceAtPoint(force, wheel.contact, true);
     }
+    if (contacts && this.airTime > 0.15) this.landing = Math.max(this.landing, -this.velocity.y);
+    this.airTime = contacts ? 0 : this.airTime + dt;
     this.antiRoll(0, 1);
     this.antiRoll(2, 3);
 
@@ -245,7 +252,7 @@ export class VehiclePhysics {
 
       let fx = (drive.force * driven[wheel.front ? 0 : 1]) / 2;
       const stop = (Math.abs(vLong) * spec.mass) / 4 / dt;
-      const brake = drive.brake * spec.brakePower * spec.mass * (wheel.front ? 0.31 : 0.19) * 1.15;
+      const brake = drive.brake * spec.brakePower * spec.mass * (wheel.front ? 0.35 : 0.15) * 1.15;
       if (this.frozen) fx = -Math.sign(vLong) * Math.min(stop * 0.5, limit);
       else if (locked) fx = -Math.sign(vLong) * Math.min(limit * 0.6, stop * 0.5);
       else if (brake > 0) fx -= Math.sign(vLong) * Math.min(brake, stop * 0.6);
@@ -389,6 +396,9 @@ export class VehiclePhysics {
       const ask = clamp((-this.speed * Math.tan(this.steer - this.slipAngle * 0.82 * amount * (this.driftAssist ? 1 : 0))) / this.dims.wheelbase, -1, 1);
       const limit = (mu * 11.5) / Math.max(planar, 8);
       dw += (clamp(ask, -limit, limit) - this.yawRate) * (this.driftAssist ? 5 : 2) * (1 - amount) ** 2 * dt;
+      // The front tyres bite before the rears have taken a set; bleed off that first twitch at speed.
+      const over = Math.abs(this.yawRate) - limit;
+      if (this.driftAssist && over > 0) dw -= Math.sign(this.yawRate) * over * 18 * smoothstep(18, 38, planar) * (1 - amount) ** 2 * dt;
       dw += this.slipAngle * -3.2 * (this.driftAssist ? 1 : 0.4) * (1 - amount) ** 2 * dt;
     }
     // Catch spins that the player cannot.

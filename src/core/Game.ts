@@ -390,7 +390,7 @@ export class Game implements GameApi {
     for (const v of sim.vehicles) v.impact = 0;
 
     const cam = this.stage.camera, ground = world.terrain ? world.terrain.heightAt(cam.position.x, cam.position.z) : -10;
-    this.camera.update(dt, player, models[0], ground, sim.race.phase === 'ended' && s.after > 0.7);
+    this.camera.update(dt, player, models[0], ground, sim.race.phase === 'ended' && s.after > 0.7, world.path);
     s.effects.update(dt, sim, this.stage.renderer.domElement.height, physics.position);
     world.weather.update(dt, models[0].root.position, cam.position, physics.velocity, sheltered);
     world.update(this.time, player.road.s);

@@ -72,3 +72,60 @@ it.each(['pitch', 'roll'] as const)('levels itself in the air (%s)', (axis) => {
     expect(Math.acos(Math.min(1, car.up.y))).toBeLessThan(0.15);
   }
 });
+
+describe.each(CAR_ORDER)('%s stays composed', (id) => {
+  it('turns in at speed without a twitch', () => {
+    const { car, run } = flatCar(id), yaw: number[] = [];
+    run(0.5);
+    car.teleport(0, 0.02, 0, 0, 45);
+    run(1.6, { throttle: 0.6, steer: 1 }, () => yaw.push(deg(car.yawRate)));
+    const steady = yaw.slice(-40).reduce((a, b) => a + b, 0) / 40;
+    expect(steady).toBeGreaterThan(14);
+    expect(Math.max(...yaw)).toBeLessThan(steady * 1.5);
+    // Calm must not mean lazy.
+    expect(yaw.findIndex((y) => y > steady * 0.63) * FIXED_DT).toBeLessThan(0.12);
+  });
+
+  it('lands without bouncing back into the air', () => {
+    const { car, run } = flatCar(id);
+    run(0.3);
+    car.teleport(0, 1.2, 0, 0, 30);
+    let landed = -1, rebound = 0, air = 0, hit = 0;
+    run(2, { throttle: 0.6 }, (t) => {
+      hit = Math.max(hit, car.landing);
+      if (landed < 0) { if (car.grounded) landed = t; return; }
+      if (t > landed + 0.12) rebound = Math.max(rebound, car.position.y);
+      if (!car.grounded) air += FIXED_DT;
+    });
+    expect(hit).toBeGreaterThan(3);
+    expect(rebound).toBeLessThan(0.08);
+    expect(air).toBeLessThan(0.12);
+  });
+
+  it('can brake hard in a turn without spinning round', () => {
+    const { car, run } = flatCar(id);
+    run(0.3);
+    car.teleport(0, 0.02, 0, 0, 35);
+    run(0.6, { throttle: 0.7, steer: 0.7 });
+    let slip = 0;
+    run(1.5, { brake: 1, steer: 0.7 }, () => { slip = Math.max(slip, deg(car.slipAngle)); });
+    expect(slip).toBeLessThan(16);
+  });
+});
+
+it.each([8, 20, 40])('a wall hit at %i degrees turns the car along the road without a violent spin', (angle) => {
+  const sim = new Simulation({ mode: 'timeattack', track: 'industrial', weather: 'clear', laps: 1, opponents: 0, difficulty: 'pro' }, 'kaze', CARS.kaze.spec, [], { damage: 'full', driftAssist: true });
+  while (sim.race.phase !== 'racing') sim.step(idle);
+  const p = { x: 0, y: 0, z: 0 }, s = 120, road = sim.path.headingAt(s), car = sim.player.physics;
+  sim.path.pointAt(s, 3, p);
+  car.teleport(p.x, p.y + 0.03, p.z, road - angle / 57.3, 35);
+  sim.player.road.index = -1;
+  sim.race.player.progress = s;
+  let yaw = 0;
+  for (let i = 0; i < 240; i++) { sim.step({ ...idle, throttle: 1 }); yaw = Math.max(yaw, deg(car.yawRate)); }
+  const off = Math.atan2(-car.forward.x, -car.forward.z) - road;
+  expect(yaw).toBeLessThan(170);
+  expect(deg(Math.atan2(Math.sin(off), Math.cos(off)))).toBeLessThan(6);
+  expect(sim.player.damage.total).toBeGreaterThan(0.03);
+  sim.dispose();
+});

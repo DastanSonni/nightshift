@@ -3,6 +3,9 @@ import type { Projection, TrackPath } from '../track/TrackPath';
 import { FIXED_DT, GROUPS, type PhysicsWorld } from '../vehicle/PhysicsWorld';
 import type { Vehicle } from '../vehicle/Vehicle';
 
+/** Fastest a barrier may turn a car, rad/s. Enough to line it up with the road, not enough to disorient. */
+const MAX_WALL_YAW = 2.4;
+
 export interface Contact { point: Vector3; strength: number; vehicle: Vehicle }
 
 /**
@@ -36,7 +39,8 @@ export class CollisionSystem {
     const { path } = this, { physics } = v, { dims } = v.def;
     if (v.road.index < 0 || path.wall - Math.abs(v.road.lat) > dims.length * 0.62) return;
     if (Math.abs(physics.position.y - v.road.y) > 1.6) return;
-    const mass = v.spec.mass;
+    const mass = v.spec.mass, spin = Math.abs(physics.body.angvel().y);
+    let touched = false;
     for (const sx of [-1, 1]) {
       for (const sz of [-1, 1]) {
         this.local.set(sx * (dims.width / 2 - 0.04), 0.45, sz * (dims.length / 2 - 0.1));
@@ -59,8 +63,13 @@ export class CollisionSystem {
         physics.body.applyImpulseAtPoint(
           { x: this.normal.x * j + path.tx[i] * jt, y: 0, z: this.normal.z * j + path.tz[i] * jt }, this.corner, true,
         );
+        touched = true;
         this.report(v, this.corner, -vn);
       }
+    }
+    if (touched) {
+      const w = physics.body.angvel(), most = Math.max(MAX_WALL_YAW, spin);
+      if (Math.abs(w.y) > most) physics.body.setAngvel({ x: w.x, y: Math.sign(w.y) * most, z: w.z }, true);
     }
   }
 

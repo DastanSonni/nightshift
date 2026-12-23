@@ -1,5 +1,6 @@
 import { PerspectiveCamera, Quaternion, Vector3 } from 'three';
 import { clamp, clamp01, damp, lerp, smoothstep } from './math';
+import type { Projection, TrackPath } from '../track/TrackPath';
 import type { Vehicle } from '../vehicle/Vehicle';
 import type { VehicleModel } from '../vehicle/VehicleModel';
 
@@ -13,6 +14,20 @@ const RIGS: Record<'chase' | 'close' | 'drift', Rig> = {
   close: { distance: 4.35, height: 1.3, look: 0.8, ahead: 4, fov: 66, follow: 10, swing: 0.2 },
   drift: { distance: 6.3, height: 1.75, look: 0.85, ahead: 3, fov: 68, follow: 5.5, swing: 0.95 },
 };
+
+const TUNNEL_ROOF = 5, probe: Projection = { index: 0, s: 0, lat: 0, y: 0 };
+/** Pull a camera that swung through a tunnel wall or roof back inside. `s` is where the car is on the lap. */
+export function keepInTunnel(path: TrackPath, s: number, pos: Vector3): void {
+  if (!path.inRange(s, path.def.tunnels)) return;
+  path.project(pos.x, pos.z, path.indexAt(s), probe);
+  const limit = path.wall - 0.5, over = Math.abs(probe.lat) - limit;
+  if (over > 0) {
+    const shift = -Math.sign(probe.lat) * over, i = probe.index;
+    pos.x -= path.tz[i] * shift;
+    pos.z += path.tx[i] * shift;
+  }
+  pos.y = Math.min(pos.y, probe.y + TUNNEL_ROOF);
+}
 
 /** Spring-arm cameras outside the car, rigid ones inside, and a blend whenever the mode changes. */
 export class CameraController {
@@ -33,6 +48,9 @@ export class CameraController {
   private readonly quat = new Quaternion();
   private readonly rig: Rig = { ...RIGS.chase };
   private orbit = 0;
+  /** Vertical spring that dips the view when the car lands. */
+  private dip = 0;
+  private dipSpeed = 0;
 
   constructor(private readonly camera: PerspectiveCamera) {}
 
@@ -53,7 +71,7 @@ export class CameraController {
     this.yaw = yaw;
     this.blend = 1;
     this.surge = this.roll = this.shake = 0;
-    this.orbit = 0;
+    this.orbit = this.dip = this.dipSpeed = 0;
     if (this.mode !== 'hood' && this.mode !== 'cockpit') Object.assign(this.rig, RIGS[this.mode]);
   }
 
@@ -61,7 +79,7 @@ export class CameraController {
     if (this.shakeEnabled) this.shake = Math.min(1.2, this.shake + strength * 0.055);
   }
 
-  update(dt: number, car: Vehicle, model: VehicleModel, groundY: number, finished: boolean): void {
+  update(dt: number, car: Vehicle, model: VehicleModel, groundY: number, finished: boolean, path: TrackPath): void {
     this.time += dt;
     const { physics } = car, root = model.root, speed = physics.planarSpeed, top = car.spec.maxSpeed / 3.6, k = clamp01(speed / top);
     const heading = Math.atan2(-physics.forward.x, -physics.forward.z), turn = (d: number) => Math.atan2(Math.sin(d), Math.cos(d));
@@ -69,6 +87,11 @@ export class CameraController {
     this.surge = damp(this.surge, clamp(physics.accelG, -1.3, 1.2) * 0.42 + boost * 0.55, 4.5, dt);
     this.shake = damp(this.shake, 0, 5, dt);
     this.roll = damp(this.roll, clamp(physics.yawRate * speed * 0.0021, -0.075, 0.075), 4, dt);
+
+    if (car.physics.landing > 1.5) this.dipSpeed -= Math.min(car.physics.landing, 9) * 0.32;
+    car.physics.landing = 0;
+    this.dipSpeed += (-this.dip * 130 - this.dipSpeed * 15) * dt;
+    this.dip += this.dipSpeed * dt;
 
     const inside = this.mode === 'hood' || this.mode === 'cockpit';
     if (finished) {
@@ -78,6 +101,7 @@ export class CameraController {
       this.pos.set(root.position.x + Math.sin(a) * 6.6, root.position.y + 1.5, root.position.z + Math.cos(a) * 6.6);
       this.target.copy(root.position).setY(root.position.y + 0.7);
       this.camera.up.set(0, 1, 0);
+      keepInTunnel(path, car.road.s, this.pos);
       this.quat.copy(this.lookAt(this.pos, this.target));
     } else if (inside) {
       const local = this.mode === 'hood' ? model.hood : model.eye;
@@ -96,7 +120,8 @@ export class CameraController {
       const dist = r.distance + this.surge * 1.15 + k * 0.7;
       this.pos.set(root.position.x + Math.sin(this.yaw) * dist, root.position.y + r.height - k * 0.28, root.position.z + Math.cos(this.yaw) * dist);
       this.lift = damp(this.lift, Math.max(0, groundY + 0.7 - this.pos.y), 9, dt);
-      this.pos.y += this.lift;
+      this.pos.y += this.lift + this.dip;
+      keepInTunnel(path, car.road.s, this.pos);
       this.target.copy(root.position).addScaledVector(physics.forward, r.ahead * (0.5 + k * 0.5));
       this.target.y += r.look;
       this.quat.copy(this.lookAt(this.pos, this.target));
