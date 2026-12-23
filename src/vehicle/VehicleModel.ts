@@ -67,6 +67,8 @@ export class VehicleModel {
   /** Shape of the panels before the first dent. */
   private readonly straight = new Map<BufferGeometry, { position: Float32Array; normal: Float32Array }>();
   readonly spot: SpotLight | null = null;
+  /** Painted light on the road, for cars without a real headlight. */
+  private beam: Mesh | null = null;
 
   constructor(readonly def: CarDef, visual: VisualTuning, options: { headlight: boolean; shadows: boolean; interior: boolean }) {
     const shape = SHAPES[def.id], { dims } = def, W = dims.width / 2, L = dims.length;
@@ -385,7 +387,8 @@ export class VehicleModel {
       for (const s of [-1, 1]) this.add(this.chassis, place(new CylinderGeometry(0.012, 0.012, L * 0.42, 6), s * (W - 0.16), 0.15, 0, Math.PI / 2), tube, false);
     }
     flat(W * 3, 2.4, new MeshBasicMaterial({ ...base, map: getGlow(), color: 0x2c0406, blending: AdditiveBlending }), 0.026, L / 2 + 0.7).renderOrder = 3;
-    if (!headlight) flat(7, 15, new MeshBasicMaterial({ ...base, map: getBeam(), color: 0x4a5160, blending: AdditiveBlending }), 0.035, -L / 2 - 7.2).renderOrder = 3;
+    if (!headlight) this.beam = flat(7, 15, new MeshBasicMaterial({ ...base, map: getBeam(), color: 0x4a5160, blending: AdditiveBlending }), 0.035, -L / 2 - 7.2);
+    if (this.beam) this.beam.renderOrder = 3;
     void lamp;
   }
 
@@ -419,6 +422,7 @@ export class VehicleModel {
   setLights(on: boolean): void {
     this.head.emissiveIntensity = on ? 5 : 0.6;
     if (this.spot) this.spot.intensity = on ? 270 : 0;
+    if (this.beam) this.beam.visible = on;
   }
 
   pulseNeon(t: number): void {

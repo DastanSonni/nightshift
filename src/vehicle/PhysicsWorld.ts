@@ -10,6 +10,7 @@ export const GROUPS = {
   car: groups(CAR, GROUND | CAR | SOLID),
   solid: groups(SOLID, CAR),
   wheelRay: groups(CAR, GROUND),
+  sight: groups(CAR, GROUND | SOLID),
 };
 
 export interface SolidBox { x: number; y: number; z: number; hx: number; hy: number; hz: number; yaw: number }
@@ -67,6 +68,12 @@ export class PhysicsWorld {
           .setCollisionGroups(GROUPS.solid).setFriction(0.2).setRestitution(0.2),
       );
     }
+  }
+
+  /** Free distance along a unit ray before the ground or a building, up to max. */
+  clear(from: RAPIER.Vector, dir: RAPIER.Vector, max: number): number {
+    const hit = this.world.castRay(new RAPIER.Ray(from, dir), max, true, undefined, GROUPS.sight);
+    return hit ? hit.timeOfImpact : max;
   }
 
   dispose(): void {

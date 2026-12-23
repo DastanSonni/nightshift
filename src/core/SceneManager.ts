@@ -9,6 +9,8 @@ import { WetReflection } from '../fx/WetReflection';
 import { renderScale } from './renderScale';
 import type { Quality } from './types';
 
+const EXPOSURE = 1.12;
+
 export type EnvironmentId = 'city' | 'mountain' | 'industrial' | 'garage';
 
 /** Owns the renderer, the camera, quality settings and the baked reflection environments. */
@@ -23,11 +25,13 @@ export class SceneManager {
   private readonly mirrorPoint = new Vector3();
   private readonly mirrorNormal = new Vector3(0, 1, 0);
   useMirror = false;
+  /** Photo mode: a still picture can afford every effect, whatever the quality level. */
+  private studio = false;
 
   constructor(canvas: HTMLCanvasElement) {
     this.renderer = new WebGLRenderer({ canvas, antialias: false, powerPreference: 'high-performance' });
     this.renderer.toneMapping = ACESFilmicToneMapping;
-    this.renderer.toneMappingExposure = 1.12;
+    this.renderer.toneMappingExposure = EXPOSURE;
     this.renderer.shadowMap.type = PCFShadowMap;
     this.renderer.info.autoReset = false;
     this.camera.layers.enable(1);
@@ -53,7 +57,26 @@ export class SceneManager {
     this.camera.updateProjectionMatrix();
     const pr = this.renderer.getPixelRatio();
     this.mirror.configure(p.reflection, w * pr, h * pr);
-    this.post.configure(this.scene, this.camera, p, w, h);
+    this.post.configure(this.scene, this.camera, this.studio && this.canGrade ? { ...p, bloom: true, screenFx: true, msaa: Math.max(p.msaa, 2) } : p, w, h);
+  }
+
+  /** Whether the effects have the buffers they draw into. */
+  get canGrade(): boolean { return this.renderer.extensions.has('EXT_color_buffer_float') || this.renderer.extensions.has('EXT_color_buffer_half_float'); }
+
+  setStudio(on: boolean): void {
+    if (this.studio === on) return;
+    this.studio = on;
+    const { bloom, screenFx } = this.profile;
+    if (!bloom || !screenFx) this.applyQuality(this.quality);
+  }
+
+  set brightness(v: number) { this.renderer.toneMappingExposure = EXPOSURE * v; }
+
+  /** The picture alone, without any interface over it. */
+  capture(): Promise<Blob | null> {
+    this.render(0);
+    // Read in the same task: the browser clears the canvas once the frame is shown.
+    return new Promise((done) => this.renderer.domElement.toBlob(done, 'image/png'));
   }
 
   setMirrorPlane(point: Vector3, normal: Vector3): void {

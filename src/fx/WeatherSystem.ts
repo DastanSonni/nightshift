@@ -15,40 +15,57 @@ const MOODS: Record<TrackId, Mood> = {
   industrial: { zenith: '#080a14', horizon: '#54341a', fog: '#2a1d15', density: 0.0027, moon: '#9aa8cc', moonPower: 0.3, hemi: ['#8a7868', '#3a2a1c', 1.15], env: 0.6, damp: 0.22 },
 };
 
+export type TimeId = 'dusk' | 'midnight' | 'predawn';
+/** How an hour pulls the track's own midnight mood toward itself. */
+interface Hour {
+  zenith: string; horizon: string; fog: string; sky: string; sun: string;
+  /** How far the colours above replace the mood's, 0..1. */
+  pull: number; hemi: number; env: number; sunPower: number; stars: number; moon: number;
+  /** Light left on the horizon, and where the sun or moon stands. */
+  glow: string; glowPower: number; from: [number, number, number];
+}
+const HOURS: Record<TimeId, Hour> = {
+  midnight: { zenith: '#000000', horizon: '#000000', fog: '#000000', sky: '#000000', sun: '#000000', pull: 0, hemi: 1, env: 1, sunPower: 0, stars: 1, moon: 1, glow: '#000000', glowPower: 0, from: [-24, 40, -28] },
+  dusk: { zenith: '#1a2352', horizon: '#a5503f', fog: '#54384f', sky: '#8f7fb4', sun: '#ff9d6b', pull: 0.8, hemi: 1.9, env: 1.8, sunPower: 1.5, stars: 0.2, moon: 0, glow: '#ff7436', glowPower: 0.85, from: [-34, 17, -36] },
+  predawn: { zenith: '#122450', horizon: '#6a7ba6', fog: '#3a4966', sky: '#86a0d2', sun: '#b7ccf6', pull: 0.75, hemi: 1.6, env: 1.5, sunPower: 0.8, stars: 0.45, moon: 0.5, glow: '#f0a78c', glowPower: 0.3, from: [32, 22, -34] },
+};
+
 /** Sky, fog, moonlight and rain. Grip is handled by the simulation; this makes it visible. */
 export class WeatherSystem {
   readonly group = new Group();
   readonly live: SurfaceUniforms = { uWet: { value: 0 }, uTime: { value: 0 } };
   private readonly sky: Mesh;
   private readonly sun: DirectionalLight;
+  private readonly hemi: HemisphereLight;
+  private readonly sunOffset = new Vector3();
+  private readonly fog = new FogExp2(0);
+  private readonly skyUniforms = {
+    a: { value: new Color() }, b: { value: new Color() }, uCover: { value: 0 }, uMoon: { value: new Vector3(-0.5, 0.42, -0.76).normalize() },
+    uStars: { value: 1 }, uMoonOn: { value: 1 }, uGlow: { value: new Color() }, uFrom: { value: new Vector3() },
+  };
   private rain: Mesh | null = null;
   private readonly rainUniforms = { uTime: { value: 0 }, uCam: { value: new Vector3() }, uVel: { value: new Vector3() }, uShelter: { value: 0 } };
 
-  constructor(private readonly scene: Scene, track: TrackId, readonly weather: WeatherId, q: QualityProfile) {
-    const m = MOODS[track], fogScale = weather === 'fog' ? 6.5 : weather === 'rain' ? 1.9 : 1;
-    const fog = new Color(m.fog);
-    if (weather === 'fog') fog.lerp(new Color('#4a5574'), 0.5);
-    scene.fog = new FogExp2(fog, m.density * fogScale);
-    scene.background = fog;
-    scene.environmentIntensity = m.env;
-    this.live.uWet.value = weather === 'rain' ? 1 : weather === 'fog' ? Math.max(m.damp, 0.3) : m.damp;
-
-    const cover = weather === 'clear' ? 0 : weather === 'rain' ? 0.85 : 0.95;
+  constructor(private readonly scene: Scene, private readonly track: TrackId, readonly weather: WeatherId, private readonly q: QualityProfile) {
+    scene.fog = this.fog;
+    scene.background = this.fog.color;
     this.sky = new Mesh(new SphereGeometry(1, 40, 20), new ShaderMaterial({
       side: BackSide, depthWrite: false, depthTest: false, fog: false,
-      uniforms: { a: { value: new Color(m.zenith) }, b: { value: new Color(m.horizon).lerp(fog, cover * 0.7) }, uCover: { value: cover }, uMoon: { value: new Vector3(-0.5, 0.42, -0.76).normalize() } },
+      uniforms: this.skyUniforms,
       vertexShader: 'varying vec3 d; void main(){ d = position; vec4 p = projectionMatrix * mat4(mat3(modelViewMatrix)) * vec4(position, 1.); gl_Position = p.xyww; }',
       fragmentShader: /* glsl */ `
-        uniform vec3 a, b, uMoon; uniform float uCover; varying vec3 d;
+        uniform vec3 a, b, uMoon, uGlow, uFrom; uniform float uCover, uStars, uMoonOn; varying vec3 d;
         float h(vec3 p){ p = fract(p * .3183099 + .1); p *= 17.; return fract(p.x * p.y * p.z * (p.x + p.y + p.z)); }
         void main(){
           vec3 n = normalize(d); float y = max(n.y, 0.);
           vec3 c = mix(b, a, pow(y, .42));
           vec3 g = n * 210.; vec3 id = floor(g); float s = h(id);
           float star = step(.9965, s) * smoothstep(.55, .1, length(fract(g) - .5)) * smoothstep(.03, .25, y);
-          c += star * (.4 + 1.6 * h(id + 3.)) * (1. - uCover);
+          c += star * (.4 + 1.6 * h(id + 3.)) * (1. - uCover) * uStars;
+          float side = max(dot(n.xz, uFrom.xz) / max(length(n.xz) * length(uFrom.xz), 1e-4), 0.);
+          c += uGlow * (.25 + .75 * side * side) * exp(-y * 5.5) * (1. - uCover * .8);
           float m = dot(n, uMoon);
-          c += vec3(.9, .94, 1.) * (smoothstep(.99955, .9997, m) * 2.4 + pow(max(m, 0.), 220.) * .22 + pow(max(m, 0.), 14.) * .05) * (1. - uCover * .93);
+          c += vec3(.9, .94, 1.) * (smoothstep(.99955, .9997, m) * 2.4 + pow(max(m, 0.), 220.) * .22 + pow(max(m, 0.), 14.) * .05) * (1. - uCover * .93) * uMoonOn;
           gl_FragColor = vec4(c, 1.);
         }`,
     }));
@@ -56,8 +73,9 @@ export class WeatherSystem {
     this.sky.renderOrder = -10;
     this.group.add(this.sky);
 
-    this.group.add(new HemisphereLight(m.hemi[0], m.hemi[1], m.hemi[2] * (weather === 'fog' ? 1.3 : 1)), new AmbientLight(0x3a4260, 0.25));
-    this.sun = new DirectionalLight(m.moon, m.moonPower * (weather === 'clear' ? 1 : 0.55));
+    this.hemi = new HemisphereLight();
+    this.group.add(this.hemi, new AmbientLight(0x3a4260, 0.25));
+    this.sun = new DirectionalLight();
     if (q.shadowSize) {
       this.sun.castShadow = true;
       this.sun.shadow.mapSize.set(q.shadowSize, q.shadowSize);
@@ -67,8 +85,43 @@ export class WeatherSystem {
       this.sun.shadow.normalBias = 0.03;
     }
     this.group.add(this.sun, this.sun.target);
-    if (weather === 'rain') this.buildRain(q.rain);
+    this.setLook(weather, 'midnight');
     scene.add(this.group);
+  }
+
+  /** Change the sky, light, fog and wet road at once. Races run at midnight; photo mode borrows the other hours. */
+  setLook(weather: WeatherId, time: TimeId): void {
+    const m = MOODS[this.track], t = HOURS[time], fogScale = weather === 'fog' ? 6.5 : weather === 'rain' ? 1.9 : 1;
+    const cover = weather === 'clear' ? 0 : weather === 'rain' ? 0.85 : 0.95, u = this.skyUniforms, toward = (c: Color, to: string) => c.lerp(new Color(to), t.pull);
+    const fog = toward(this.fog.color.set(m.fog), t.fog);
+    if (weather === 'fog') fog.lerp(new Color('#4a5574'), 0.5 * (1 - t.pull * 0.6));
+    this.fog.density = m.density * fogScale;
+    this.scene.environmentIntensity = m.env * t.env;
+    this.live.uWet.value = weather === 'rain' ? 1 : weather === 'fog' ? Math.max(m.damp, 0.3) : m.damp;
+    toward(u.a.value.set(m.zenith), t.zenith);
+    toward(u.b.value.set(m.horizon), t.horizon).lerp(fog, cover * 0.7);
+    u.uCover.value = cover;
+    u.uStars.value = t.stars;
+    u.uMoonOn.value = t.moon;
+    u.uGlow.value.set(t.glow).multiplyScalar(t.glowPower);
+    this.sunOffset.set(...t.from);
+    u.uFrom.value.copy(this.sunOffset);
+    toward(this.hemi.color.set(m.hemi[0]), t.sky);
+    this.hemi.groundColor.set(m.hemi[1]);
+    this.hemi.intensity = m.hemi[2] * (weather === 'fog' ? 1.3 : 1) * t.hemi;
+    toward(this.sun.color.set(m.moon), t.sun);
+    // Behind cloud the low sun only tints the sky.
+    this.sun.intensity = Math.max(m.moonPower * (weather === 'clear' ? 1 : 0.55), t.sunPower * (weather === 'clear' ? 1 : 0.12));
+    this.sun.position.copy(this.sun.target.position).add(this.sunOffset);
+    if (weather === 'rain' && !this.rain) this.buildRain(this.q.rain);
+    if (this.rain) this.rain.visible = weather === 'rain';
+  }
+
+  /** Rain around a camera that moves while time stands still. */
+  still(camera: Vector3, sheltered: boolean): void {
+    this.rainUniforms.uCam.value.copy(camera);
+    this.rainUniforms.uVel.value.set(0, 0, 0);
+    this.rainUniforms.uShelter.value = sheltered ? 1 : 0;
   }
 
   private buildRain(count: number): void {
@@ -104,7 +157,7 @@ export class WeatherSystem {
 
   update(dt: number, focus: Vector3, camera: Vector3, velocity: Vector3, sheltered: boolean): void {
     this.live.uTime.value += dt;
-    this.sun.position.copy(focus).add(new Vector3(-24, 40, -28));
+    this.sun.position.copy(focus).add(this.sunOffset);
     this.sun.target.position.copy(focus);
     const u = this.rainUniforms;
     u.uTime.value += dt;

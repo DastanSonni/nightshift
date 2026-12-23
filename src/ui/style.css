@@ -203,6 +203,15 @@ legend { padding: 0; margin-bottom: 9px; color: var(--mute); }
 .replay-row { display: flex; flex-wrap: wrap; gap: 10px 12px; align-items: center; } .replay-row .go { min-width: 118px; padding: 12px 20px 11px; font-size: 1.35rem; } .replay-row .plain { padding: 12px 18px 11px; font-size: 1.2rem; } .replay-row .plain[aria-pressed='true'] { color: var(--sodium); } .replay-row > :last-child { margin-left: auto; }
 .replay-views { display: flex; } .replay-views button { padding: 10px 14px; font: 700 1.2rem/1.1 var(--display); color: var(--mute); border-bottom: 3px solid transparent; } .replay-views button:hover { color: var(--paper); } .replay-views [aria-pressed='true'] { color: var(--paper); border-color: var(--sodium); }
 
+/* Photo mode shares the replay bar */
+.photo .replay-tag small { display: block; margin-top: 7px; font: 400 0.95rem/1.3 var(--body); color: var(--paper); }
+.photo { background: linear-gradient(rgb(5 8 22 / 0.72), transparent 20%); } .photo.bare { background: none; }
+.photo.bare > * { visibility: hidden; opacity: 0; }
+.photo-group { display: flex; flex-wrap: wrap; gap: 6px 30px; align-items: center; min-height: 48px; } .photo-group[hidden] { display: none; } .photo-group .plain { padding: 10px 16px 9px; font-size: 1.15rem; }
+.photo-slider { flex: 1 1 210px; max-width: 340px; display: grid; grid-template-columns: auto 1fr 52px; gap: 12px; align-items: center; } .photo-slider output { font: 700 1.15rem/1 var(--display); font-variant-numeric: tabular-nums; text-align: right; }
+.photo-choice { display: flex; align-items: center; gap: 8px; } .photo-slider span, .photo-choice > span { color: var(--mute); font-size: 0.95rem; }
+.photo-tabs { margin-right: auto; } .photo .replay-row > :last-child { margin-left: 0; }
+
 .toast { position: fixed; left: 50%; bottom: 9vh; transform: translate(-50%, 24px); opacity: 0; background: var(--paper); color: var(--ink); font-weight: 600; padding: 11px 22px 9px; border-radius: 4px; transition: 0.22s; z-index: 9; }
 .toast.show { opacity: 1; transform: translate(-50%, 0); }
 
@@ -266,6 +275,8 @@ legend { padding: 0; margin-bottom: 9px; color: var(--mute); }
   /* Results on a phone held sideways: smaller type, and the buttons stay in view while the rest scrolls. */
   .results { justify-content: flex-start; gap: 8px; overflow-y: auto; padding-bottom: 0; } .results > * { flex: none; } .results h1 { font-size: 2.4rem; } .results .facts dd { font-size: 1.5rem; } .results .note { font-size: 0.92rem; margin-top: 0; }
   .results .actions { position: sticky; bottom: 0; margin-top: auto; padding: 8px 0 12px; background: rgb(6 9 24 / 0.92); }
+  .pause { gap: 14px; } .pause h1 { font-size: 2.6rem; }
+  .photo { padding-top: 10px; padding-bottom: 8px; } .photo .replay-bar { padding: 6px 14px 8px; gap: 6px; } .photo-group { gap: 0 22px; } .photo .replay-row .go, .photo .replay-row .plain { padding: 8px 14px 7px; font-size: 1.1rem; min-width: 0; }
   .bench .spec { display: none; } .bench { top: 74px; bottom: 10px; left: auto; width: min(400px, 48vw); padding: 10px 14px; }
   .car-sheet { grid-template-columns: 1fr 1.2fr auto; align-items: end; gap: 24px; } .car-sheet .spec { gap: 0; font-size: 0.8rem; } .car-sheet .spec dd { font-size: 0.8rem; } .car-act { grid-template-columns: auto; } .arrow { top: 30%; } .title p { display: none; } .logo { font-size: 3rem; } .main .menu-item, .marker { min-height: 36px; height: 36px; } .hud-toast { top: 40%; } .car-name .lead { display: none; }
 }

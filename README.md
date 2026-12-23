@@ -57,6 +57,7 @@ Phones and tablets get on-screen buttons.
 - **Replay:** watch any car after a race from rear, side, top or cinematic cameras, with slow motion and seeking.
 - **Ghost:** race a translucent car driving your best lap for that track and weather, with the gap in seconds.
 - **Challenges:** nine of them, from clean races to near misses, each with bronze, silver and gold.
+- **Photo mode:** open it from the pause menu. Free camera, lens and tilt, three times of night, any weather, light and colour settings, and saving to PNG.
 - **Garage:** paint, rims, body kit, exhaust, ride height, tint, underglow, and seven performance parts with three stages each.
 - **Quality:** Low to Ultra. The game steps down by itself if the frame rate drops.
 
@@ -73,6 +74,7 @@ TypeScript, [Three.js](https://threejs.org), [Rapier](https://rapier.rs) and Web
 | `src/race` | `Simulation`, `RaceManager`, `AIController`, and the drift, nitro, damage and collision systems |
 | `src/replay` | `ReplayRecorder`, `ReplayPlayer` and `ReplayCamera` |
 | `src/ghost` | Recording, storage and display of best laps |
+| `src/photo` | Photo mode's camera and its controls |
 | `src/track` | `TrackPath` (the curve), `TrackBuilder`, `TrackManager`, scenery, terrain |
 | `src/garage` | `GarageScene`, `TuningSystem`, `ProgressionSystem` |
 | `src/fx` | Weather, particles, skid marks, wet reflections, post-processing |

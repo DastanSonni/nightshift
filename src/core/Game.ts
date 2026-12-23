@@ -1,4 +1,4 @@
-import { Vector3 } from 'three';
+import { Quaternion, Vector3 } from 'three';
 import { AudioManager } from '../audio/AudioManager';
 import { VehicleAudio } from '../audio/VehicleAudio';
 import { CARS } from '../data/cars';
@@ -10,6 +10,8 @@ import { GarageScene } from '../garage/GarageScene';
 import { ProgressionSystem, type RaceResult } from '../garage/ProgressionSystem';
 import { tunedSpec } from '../garage/TuningSystem';
 import { ChallengeTracker } from '../race/ChallengeTracker';
+import { PhotoCamera } from '../photo/PhotoCamera';
+import { PhotoControls } from '../photo/PhotoControls';
 import { ReplayCamera } from '../replay/ReplayCamera';
 import { ReplayPlayer } from '../replay/ReplayPlayer';
 import { ReplayRecorder } from '../replay/ReplayRecorder';
@@ -17,6 +19,7 @@ import { Simulation, type RivalSetup } from '../race/Simulation';
 import { LoadedTrack } from '../track/TrackManager';
 import { Hud } from '../ui/Hud';
 import * as screens from '../ui/screens';
+import { photoScreen, plainLook, type PhotoLook, type PhotoScreen, type Tone } from '../ui/photoScreen';
 import { replayScreen, type ReplayScreen } from '../ui/replayScreen';
 import type { GameApi, ScreenId } from '../ui/screens';
 import { UIManager, type Screen } from '../ui/UIManager';
@@ -35,7 +38,7 @@ import { browserStorage, SaveManager } from './SaveManager';
 import { SceneManager } from './SceneManager';
 import type { CarId, CarSetup, Difficulty, Personality, Quality, RaceConfig, TrackId, VisualTuning, WeatherId } from './types';
 
-export type GameState = 'menu' | 'garage' | 'loading' | 'countdown' | 'racing' | 'paused' | 'finished' | 'gameover' | 'replay';
+export type GameState = 'menu' | 'garage' | 'loading' | 'countdown' | 'racing' | 'paused' | 'finished' | 'gameover' | 'replay' | 'photo';
 
 interface Session {
   config: RaceConfig;
@@ -50,10 +53,12 @@ interface Session {
   /** Null in free roam, which has no results screen to watch it from. */
   tape: ReplayRecorder | null;
   replay: Replay | null;
+  photo: Photo | null;
   ghost: { run: GhostRun; model: GhostModel } | null;
   challenge: ChallengeTracker | null;
 }
 
+interface Photo { camera: PhotoCamera; controls: PhotoControls; screen: PhotoScreen; look: PhotoLook; /** The race camera, to put back. */ from: { position: Vector3; quaternion: Quaternion; fov: number } }
 interface Replay { player: ReplayPlayer; camera: ReplayCamera; screen: ReplayScreen; /** Index of the car being watched. */ readonly car: number }
 
 const RIVALS: { name: string; personality: Personality }[] = [
@@ -62,6 +67,7 @@ const RIVALS: { name: string; personality: Personality }[] = [
 ];
 /** Cars that make a fair fight for each of the player's cars. */
 const FIELD: Record<CarId, CarId[]> = { hachi: ['hachi', 'kaze'], kaze: ['kaze', 'hachi', 'brute'], brute: ['brute', 'kaze', 'vanta'], vanta: ['vanta', 'brute'] };
+const TONES: Record<Tone, [number, number, number]> = { natural: [1, 1, 1], warm: [1.16, 1, 0.8], cold: [0.84, 0.98, 1.2], mono: [1, 1, 1] };
 const STAGE_OFFSET: Record<Difficulty, number> = { rookie: -1, pro: 0, legend: 1 };
 /** Longest wait for shaders to compile in the background, ms. After that the first frame compiles the rest. */
 const COMPILE_LIMIT = 8000;
@@ -246,7 +252,7 @@ export class Game implements GameApi {
     const sounds = sim.vehicles.map((v) => new VehicleAudio(this.audio, v, config.weather === 'rain'));
     const tape = config.mode === 'freeroam' ? null : new ReplayRecorder(sim.vehicles);
     sim.onStep = () => { tape?.step(); ghost?.run.step(); challenge?.step(); };
-    this.session = { config, sim, hud, models, sounds, effects, settled: false, after: 0, tape, replay: null, ghost, challenge };
+    this.session = { config, sim, hud, models, sounds, effects, settled: false, after: 0, tape, replay: null, photo: null, ghost, challenge };
     this.camera.snap(world.path.headingAt(sim.player.road.s));
     this.updateView(0.016);
     await Promise.race([
@@ -291,6 +297,7 @@ export class Game implements GameApi {
   private endSession(): void {
     const s = this.session;
     if (!s) return;
+    this.closePhoto(s);
     this.session = null;
     s.sounds.forEach((a) => a.dispose());
     s.models.forEach((m) => m.dispose());
@@ -322,6 +329,7 @@ export class Game implements GameApi {
         this.last = performance.now();
       },
       restart: () => this.start(s.config),
+      photo: () => this.openPhoto(s),
       settings: () => this.go('settings'),
       quit: () => {
         if (roaming) { s.sim.player.drift.bank(); this.settle(s); return; }
@@ -409,6 +417,78 @@ export class Game implements GameApi {
     r.screen.update(dt);
   }
 
+  // --- Photo mode -------------------------------------------------------------------------------
+
+  /** Opened from the pause menu: the race stands still while the camera, sky and light change. */
+  private openPhoto(s: Session): void {
+    if (s.photo) return;
+    const { stage } = this, { sim } = s, cam = stage.camera, { path, terrain } = sim;
+    const from = { position: cam.position.clone(), quaternion: cam.quaternion.clone(), fov: cam.fov };
+    const camera = new PhotoCamera(cam, {
+      path, ground: (x, z) => terrain?.heightAt(x, z) ?? 0,
+      clear: (a, dir, max) => sim.world.clear(a, dir, max),
+      cars: sim.vehicles.map((v, i) => ({ position: s.models[i].root.position, rotation: s.models[i].root.quaternion, width: v.def.dims.width, length: v.def.dims.length })),
+    });
+    const look = plainLook(s.config.weather), screen = photoScreen({
+      camera, look, touch: this.input.touchDevice, effects: stage.canGrade,
+      changed: () => this.applyLook(s, look), pick: () => this.sound('pick'), toast: (t) => this.toast(t),
+      save: () => void this.savePhoto(s),
+      exit: () => { this.closePhoto(s); this.state = 'paused'; this.showPause(); },
+    });
+    s.photo = { camera, screen, look, from, controls: new PhotoControls(stage.renderer.domElement, camera, () => screen.reveal()) };
+    s.ghost?.model.hide();
+    this.state = 'photo';
+    stage.setStudio(true);
+    this.applyLook(s, look);
+    this.ui.show(screen);
+  }
+
+  private applyLook(s: Session, look: PhotoLook): void {
+    const { post } = this.stage;
+    this.track!.world.weather.setLook(look.weather, look.time);
+    s.models.forEach((m) => m.setLights(look.lights));
+    this.stage.brightness = look.brightness;
+    post.grade.glow = look.glow;
+    post.grade.mono = look.tone === 'mono' ? 1 : 0;
+    post.grade.tint.set(...TONES[look.tone]);
+    post.level.speed = look.speed;
+    post.level.nitro = post.level.hit = 0;
+  }
+
+  private holdPhoto(p: Photo, dt: number): void {
+    p.controls.update(dt);
+    p.camera.update(dt);
+    this.track!.world.weather.still(this.stage.camera.position, p.camera.sheltered);
+    p.screen.update();
+  }
+
+  private async savePhoto(s: Session): Promise<void> {
+    const blob = await this.stage.capture().catch(() => null);
+    if (!blob) { this.toast('The photo could not be saved'); return; }
+    const link = document.createElement('a'), url = URL.createObjectURL(blob);
+    link.href = url;
+    link.download = `nightshift-${s.config.track}-${new Date().toISOString().slice(0, 19).replace(/[T:]/g, '-')}.png`;
+    link.click();
+    setTimeout(() => URL.revokeObjectURL(url), 10000);
+    this.sound('buy');
+    this.toast('Photo saved');
+  }
+
+  /** Put the race back exactly as it was. */
+  private closePhoto(s: Session): void {
+    const p = s.photo;
+    if (!p) return;
+    s.photo = null;
+    p.controls.dispose();
+    this.applyLook(s, plainLook(s.config.weather));
+    this.stage.setStudio(false);
+    const cam = this.stage.camera;
+    cam.position.copy(p.from.position);
+    cam.quaternion.copy(p.from.quaternion);
+    cam.fov = p.from.fov;
+    cam.updateProjectionMatrix();
+  }
+
   // --- Frame ------------------------------------------------------------------------------------
 
   private frame(now: number): void {
@@ -420,6 +500,8 @@ export class Game implements GameApi {
     const s = this.session;
     if (!s) {
       this.garageScene.update(dt, this.stage.camera);
+    } else if (s.photo) {
+      this.holdPhoto(s.photo, dt);
     } else if (s.replay) {
       this.playReplay(s, s.replay, dt);
     } else if (this.state !== 'paused') {

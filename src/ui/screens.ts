@@ -274,9 +274,9 @@ export function loading(config: RaceConfig): Screen {
   return { el: h('section', { class: 'screen loading' }, trackMap(config.track, 9), h('div', null, h('h1', null, TRACKS[config.track].name), h('p', null, `${MODES[config.mode].name}, ${WEATHER[config.weather].toLowerCase()}`)), h('p', { class: 'tip' }, tips[Math.floor(Math.random() * tips.length)])) };
 }
 
-export function pause(o: { resume(): void; restart(): void; settings(): void; quit(): void; roaming: boolean }): Screen {
+export function pause(o: { resume(): void; photo(): void; restart(): void; settings(): void; quit(): void; roaming: boolean }): Screen {
   const b = (label: string, run: () => void, first = false) => h('button', { class: 'menu-item', 'data-first': first || undefined, onclick: run }, h('span', { class: 'name' }, label));
-  return { back: o.resume, el: h('section', { class: 'screen pause' }, h('h1', null, 'Paused'), h('nav', { class: 'menu' }, b('RESUME', o.resume, true), b(o.roaming ? 'START AGAIN' : 'RESTART', o.restart), b('SETTINGS', o.settings), b(o.roaming ? 'BANK POINTS AND LEAVE' : 'MAIN MENU', o.quit))) };
+  return { back: o.resume, el: h('section', { class: 'screen pause' }, h('h1', null, 'Paused'), h('nav', { class: 'menu' }, b('RESUME', o.resume, true), b(o.roaming ? 'START AGAIN' : 'RESTART', o.restart), b('PHOTO MODE', o.photo), b('SETTINGS', o.settings), b(o.roaming ? 'BANK POINTS AND LEAVE' : 'MAIN MENU', o.quit))) };
 }
 
 export function results(r: RaceResult, reward: Reward, o: { restart(): void; replay(): void; garage(): void; menu(): void }): Screen {
