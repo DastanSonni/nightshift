@@ -57,6 +57,14 @@ export class VehicleEffects {
     this.sparks.update(dt, drawHeight);
   }
 
+  /** Wipe the road and the air, for jumps in a replay. */
+  clear(): void {
+    this.smoke.clear();
+    this.sparks.clear();
+    this.marks.clear();
+    this.debt.clear();
+  }
+
   dispose(): void {
     this.smoke.dispose();
     this.sparks.dispose();

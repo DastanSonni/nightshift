@@ -54,6 +54,7 @@ Phones and tablets get on-screen buttons.
 - **Cars:** Hachi, Kaze R, Brute and Vanta, each with its own physics profile.
 - **Driving:** weight transfer, suspension, gears, controllable slides, and damage that dents the body and hurts handling.
 - **Rivals:** aggressive, balanced, defensive and drifting drivers.
+- **Replay:** watch any car after a race from rear, side, top or cinematic cameras, with slow motion and seeking.
 - **Garage:** paint, rims, body kit, exhaust, ride height, tint, underglow, and seven performance parts with three stages each.
 - **Quality:** Low to Ultra. The game steps down by itself if the frame rate drops.
 
@@ -68,6 +69,7 @@ TypeScript, [Three.js](https://threejs.org), [Rapier](https://rapier.rs) and Web
 | `src/core` | `Game` (state machine), `SceneManager`, `CameraController`, `InputManager`, `SaveManager` |
 | `src/vehicle` | `VehiclePhysics`, `VehicleModel`, body shapes; `Vehicle` ties a car's systems together |
 | `src/race` | `Simulation`, `RaceManager`, `AIController`, and the drift, nitro, damage and collision systems |
+| `src/replay` | `ReplayRecorder`, `ReplayPlayer` and `ReplayCamera` |
 | `src/track` | `TrackPath` (the curve), `TrackBuilder`, `TrackManager`, scenery, terrain |
 | `src/garage` | `GarageScene`, `TuningSystem`, `ProgressionSystem` |
 | `src/fx` | Weather, particles, skid marks, wet reflections, post-processing |

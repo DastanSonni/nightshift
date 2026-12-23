@@ -2,7 +2,7 @@ import type { AudioManager } from '../audio/AudioManager';
 import { h } from './dom';
 import { HeldKeys } from './HeldKeys';
 
-export interface Screen { el: HTMLElement; /** Escape or gamepad B. */ back?: () => void; dispose?: () => void }
+export interface Screen { el: HTMLElement; /** Escape or gamepad B. */ back?: () => void; dispose?: () => void; /** Shortcuts by key code. */ keys?: Record<string, () => void>; /** Any gamepad input. */ wake?: () => void }
 
 const ARROWS: Record<string, 'up' | 'down' | 'left' | 'right' | undefined> = { ArrowUp: 'up', ArrowDown: 'down', ArrowLeft: 'left', ArrowRight: 'right' };
 
@@ -26,6 +26,8 @@ export class UIManager {
       // A key the game already used, such as Escape to pause, is not also a menu command.
       if (!this.current || e.defaultPrevented) return;
       const dir = ARROWS[e.code];
+      const shortcut = this.current.keys?.[e.code];
+      if (shortcut && !e.repeat) { e.preventDefault(); shortcut(); return; }
       const typing = e.target instanceof HTMLInputElement;
       if (dir && !(typing && (dir === 'left' || dir === 'right'))) { e.preventDefault(); this.navigate(dir); }
       else if (e.code === 'Escape' && !e.repeat && this.current.back) { e.preventDefault(); e.stopImmediatePropagation(); this.back(); }
@@ -65,8 +67,8 @@ export class UIManager {
     if (key) screen.el.querySelector<HTMLElement>(`[data-key="${CSS.escape(key)}"]`)?.focus({ preventScroll: true });
   }
 
-  back(): void { if (this.current?.back) { this.audio.uiPick(); this.current.back(); } }
-  accept(): void { (document.activeElement as HTMLElement | null)?.click(); }
+  back(): void { this.current?.wake?.(); if (this.current?.back) { this.audio.uiPick(); this.current.back(); } }
+  accept(): void { this.current?.wake?.(); (document.activeElement as HTMLElement | null)?.click(); }
 
   private items(): HTMLElement[] {
     return this.current ? [...this.current.el.querySelectorAll<HTMLElement>('button:not(:disabled), input:not(:disabled)')].filter((e) => e.offsetParent !== null) : [];
@@ -74,6 +76,7 @@ export class UIManager {
 
   /** Move focus to the closest control in a direction; steppers and sliders take left and right themselves. */
   navigate(dir: 'up' | 'down' | 'left' | 'right'): void {
+    this.current?.wake?.();
     const items = this.items(), from = document.activeElement as HTMLElement;
     if (!items.includes(from)) { items[0]?.focus(); return; }
     if ((dir === 'left' || dir === 'right') && from.dataset.step !== undefined) {

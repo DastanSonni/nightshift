@@ -64,6 +64,8 @@ export class ParticlePool {
     for (const n of ['position', 'look', 'tint']) this.points.geometry.getAttribute(n).needsUpdate = true;
   }
 
+  clear(): void { this.age.fill(9); }
+
   dispose(): void {
     this.points.removeFromParent();
     this.points.geometry.dispose();

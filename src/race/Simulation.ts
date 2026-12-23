@@ -32,6 +32,8 @@ export class Simulation {
   readonly player: Vehicle;
   /** 0..1 position between the last two fixed steps, for smooth rendering. */
   alpha = 0;
+  /** Called after every fixed step; the replay recorder listens here. */
+  onStep: (() => void) | null = null;
   private readonly brains = new Map<Vehicle, AIController>();
   private accumulator = 0;
   private readonly random: () => number;
@@ -121,6 +123,7 @@ export class Simulation {
       if (v.drift.gained) v.nitro.add(v.drift.gained * 0.018);
       if (!v.isPlayer) v.drift.events.length = 0;
     }
+    this.onStep?.();
   }
 
   /** Rivals ahead ease off a little and rivals behind push, so the pack stays together. */

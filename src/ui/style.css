@@ -190,6 +190,14 @@ legend { padding: 0; margin-bottom: 9px; color: var(--mute); }
 .results .note { color: var(--sodium); font-size: 1.1rem; margin-top: -8px; }
 .actions { display: flex; flex-wrap: wrap; gap: 12px; }
 
+/* Replay */
+.replay { justify-content: space-between; } .replay-tag { font: 700 1.5rem/1 var(--display); color: var(--sodium); text-shadow: 0 1px 7px rgb(0 0 0 / 0.75); }
+.replay-bar { display: grid; gap: 12px; background: rgb(6 9 24 / 0.78); padding: 12px 18px 16px; border-radius: 6px; }
+.replay-bar, .replay-tag { transition: opacity 0.35s; } .replay.idle > * { opacity: 0; pointer-events: none; }
+.replay-seek { display: grid; grid-template-columns: 1fr auto; gap: 16px; align-items: center; } .replay-time { font: 700 1.35rem/1 var(--display); font-variant-numeric: tabular-nums; min-width: 92px; text-align: right; }
+.replay-row { display: flex; flex-wrap: wrap; gap: 10px 12px; align-items: center; } .replay-row .go { min-width: 118px; padding: 12px 20px 11px; font-size: 1.35rem; } .replay-row .plain { padding: 12px 18px 11px; font-size: 1.2rem; } .replay-row .plain[aria-pressed='true'] { color: var(--sodium); } .replay-row > :last-child { margin-left: auto; }
+.replay-views { display: flex; } .replay-views button { padding: 10px 14px; font: 700 1.2rem/1.1 var(--display); color: var(--mute); border-bottom: 3px solid transparent; } .replay-views button:hover { color: var(--paper); } .replay-views [aria-pressed='true'] { color: var(--paper); border-color: var(--sodium); }
+
 .toast { position: fixed; left: 50%; bottom: 9vh; transform: translate(-50%, 24px); opacity: 0; background: var(--paper); color: var(--ink); font-weight: 600; padding: 11px 22px 9px; border-radius: 4px; transition: 0.22s; z-index: 9; }
 .toast.show { opacity: 1; transform: translate(-50%, 0); }
 

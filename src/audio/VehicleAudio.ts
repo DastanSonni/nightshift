@@ -108,7 +108,7 @@ export class VehicleAudio {
     if (freq) l.filter.frequency.setTargetAtTime(freq, t, 0.06);
   }
 
-  /** @param distance to the listener, 0 for the player  @param side -1 left .. 1 right */
+  /** @param distance to the listener  @param side -1 left .. 1 right */
   update(dt: number, distance: number, side: number, sheltered: boolean): void {
     const { car, audio } = this, { physics: p, controls } = car, t = audio.ctx.currentTime, def = car.def.sound;
     const throttle = p.gear < 0 ? controls.brake : controls.throttle, rev = clamp01(p.rpm / car.spec.redline), rate = clamp(p.rpm / REF_RPM, 0.22, 3.6);
@@ -120,7 +120,7 @@ export class VehicleAudio {
     this.on.gain.gain.setTargetAtTime(load * (0.55 + rev * 0.45), t, 0.035);
     this.off.gain.gain.setTargetAtTime((1 - load * 0.75) * 0.5, t, 0.05);
     this.filter.frequency.setTargetAtTime(600 + rev * 3600 + load * 2600 + boost * 3000, t, 0.05);
-    const near = car.isPlayer ? 0.5 : 0.6 / (1 + (distance / 9) ** 2);
+    const near = car.isPlayer ? 0.5 / (1 + (Math.max(0, distance - 9) / 14) ** 2) : 0.6 / (1 + (distance / 9) ** 2);
     this.out.gain.setTargetAtTime(near * (1 + boost * 0.35), t, 0.05);
     this.pan.pan.setTargetAtTime(clamp(side, -0.85, 0.85), t, 0.06);
     this.popped = false;

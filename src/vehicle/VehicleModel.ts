@@ -64,6 +64,8 @@ export class VehicleModel {
   private flame = 0;
   private brakeGlow = 0;
   private dentCount = 0;
+  /** Shape of the panels before the first dent. */
+  private readonly straight = new Map<BufferGeometry, { position: Float32Array; normal: Float32Array }>();
   readonly spot: SpotLight | null = null;
 
   constructor(readonly def: CarDef, visual: VisualTuning, options: { headlight: boolean; shadows: boolean; interior: boolean }) {
@@ -435,6 +437,7 @@ export class VehicleModel {
       for (const g of this.dentable) {
         const p = g.getAttribute('position') as BufferAttribute, d = g.getAttribute('dent') as BufferAttribute | undefined;
         let touched = false;
+        if (!this.straight.has(g)) this.straight.set(g, { position: (p.array as Float32Array).slice(), normal: (g.getAttribute('normal').array as Float32Array).slice() });
         for (let i = 0; i < p.count; i++) {
           const x = p.getX(i), y = p.getY(i), z = p.getZ(i), dist = Math.hypot(x - c.x, (y - c.y) * 0.8, z - c.z);
           if (dist > radius) continue;
@@ -452,6 +455,21 @@ export class VehicleModel {
         }
       }
     }
+  }
+
+  /** Undo every dent. */
+  repair(): void {
+    for (const [g, was] of this.straight) {
+      for (const name of ['position', 'normal'] as const) {
+        const a = g.getAttribute(name) as BufferAttribute;
+        (a.array as Float32Array).set(was[name]);
+        a.needsUpdate = true;
+      }
+      const d = g.getAttribute('dent') as BufferAttribute | undefined;
+      if (d) { (d.array as Float32Array).fill(0); d.needsUpdate = true; }
+    }
+    this.dentCount = 0;
+    this.setLooseness(0, 0);
   }
 
   /** Let bumpers and wings sag as their end of the car takes damage. */

@@ -257,7 +257,7 @@ export function pause(o: { resume(): void; restart(): void; settings(): void; qu
   return { back: o.resume, el: h('section', { class: 'screen pause' }, h('h1', null, 'Paused'), h('nav', { class: 'menu' }, b('RESUME', o.resume, true), b(o.roaming ? 'START AGAIN' : 'RESTART', o.restart), b('SETTINGS', o.settings), b(o.roaming ? 'BANK POINTS AND LEAVE' : 'MAIN MENU', o.quit))) };
 }
 
-export function results(r: RaceResult, reward: Reward, o: { restart(): void; garage(): void; menu(): void }): Screen {
+export function results(r: RaceResult, reward: Reward, o: { restart(): void; replay(): void; garage(): void; menu(): void }): Screen {
   const { mode, careerEvent } = r.config, event = CAREER.find((e) => e.id === careerEvent);
   const title = r.failed ? 'Game over' : mode === 'drift' || mode === 'timeattack' ? (reward.medal ? `${MEDALS[reward.medal]} medal` : 'Shift complete') : r.won ? 'You won' : `Finished ${r.position}${['th', 'st', 'nd', 'rd'][r.position] ?? 'th'}`;
   const why = r.failed && { dropped: 'Your rival pulled 90 metres clear.', timeout: 'The clock ran out before the next checkpoint.', wrecked: 'The car took too much damage to go on.' }[r.failed];
@@ -272,6 +272,6 @@ export function results(r: RaceResult, reward: Reward, o: { restart(): void; gar
       h('dl', { class: 'reward' }, fact('Credits', `+${reward.credits.toLocaleString('en-US')}`), fact('Reputation', `+${reward.rep}`), fact('Experience', `+${reward.xp}`)),
       reward.levelUp ? h('p', { class: 'note' }, `Level ${reward.levelUp} reached`) : null,
       reward.unlocked.map((id) => h('p', { class: 'note' }, `${CARS[id].name} is now for sale in Car select`)),
-      h('div', { class: 'actions' }, h('button', { class: 'go', 'data-first': true, onclick: o.restart }, 'RESTART'), h('button', { class: 'plain', onclick: o.garage }, 'GARAGE'), h('button', { class: 'plain', onclick: o.menu }, 'MAIN MENU'))),
+      h('div', { class: 'actions' }, h('button', { class: 'go', 'data-first': true, onclick: o.restart }, 'RESTART'), h('button', { class: 'plain', onclick: o.replay }, 'REPLAY'), h('button', { class: 'plain', onclick: o.garage }, 'GARAGE'), h('button', { class: 'plain', onclick: o.menu }, 'MAIN MENU'))),
   };
 }

@@ -47,6 +47,12 @@ export class SkidMarks {
 
   lift(key: number): void { this.last.delete(key); }
 
+  clear(): void {
+    this.last.clear();
+    this.col.fill(0);
+    this.mesh.geometry.getAttribute('color').needsUpdate = true;
+  }
+
   dispose(): void {
     this.mesh.removeFromParent();
     this.mesh.geometry.dispose();

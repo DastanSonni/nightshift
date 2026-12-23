@@ -8,10 +8,14 @@ import { VehicleEffects } from '../fx/VehicleEffects';
 import { GarageScene } from '../garage/GarageScene';
 import { ProgressionSystem, type RaceResult } from '../garage/ProgressionSystem';
 import { tunedSpec } from '../garage/TuningSystem';
+import { ReplayCamera } from '../replay/ReplayCamera';
+import { ReplayPlayer } from '../replay/ReplayPlayer';
+import { ReplayRecorder } from '../replay/ReplayRecorder';
 import { Simulation, type RivalSetup } from '../race/Simulation';
 import { LoadedTrack } from '../track/TrackManager';
 import { Hud } from '../ui/Hud';
 import * as screens from '../ui/screens';
+import { replayScreen, type ReplayScreen } from '../ui/replayScreen';
 import type { GameApi, ScreenId } from '../ui/screens';
 import { UIManager, type Screen } from '../ui/UIManager';
 import { initPhysics } from '../vehicle/PhysicsWorld';
@@ -25,7 +29,7 @@ import { browserStorage, SaveManager } from './SaveManager';
 import { SceneManager } from './SceneManager';
 import type { CarId, CarSetup, Difficulty, Personality, Quality, RaceConfig, VisualTuning } from './types';
 
-export type GameState = 'menu' | 'garage' | 'loading' | 'countdown' | 'racing' | 'paused' | 'finished' | 'gameover';
+export type GameState = 'menu' | 'garage' | 'loading' | 'countdown' | 'racing' | 'paused' | 'finished' | 'gameover' | 'replay';
 
 interface Session {
   config: RaceConfig;
@@ -37,7 +41,12 @@ interface Session {
   settled: boolean;
   /** Seconds since the race ended. */
   after: number;
+  /** Null in free roam, which has no results screen to watch it from. */
+  tape: ReplayRecorder | null;
+  replay: Replay | null;
 }
+
+interface Replay { player: ReplayPlayer; camera: ReplayCamera; screen: ReplayScreen; /** Index of the car being watched. */ readonly car: number }
 
 const RIVALS: { name: string; personality: Personality }[] = [
   { name: 'Ren', personality: 'aggressive' }, { name: 'Mika', personality: 'balanced' }, { name: 'Sora', personality: 'drifter' },
@@ -218,7 +227,9 @@ export class Game implements GameApi {
     this.stage.setScene(world.scene);
     const hud = new Hud(config, sim, this.input, () => this.pause());
     const sounds = sim.vehicles.map((v) => new VehicleAudio(this.audio, v, config.weather === 'rain'));
-    this.session = { config, sim, hud, models, sounds, effects, settled: false, after: 0 };
+    const tape = config.mode === 'freeroam' ? null : new ReplayRecorder(sim.vehicles);
+    if (tape) sim.onStep = () => tape.step();
+    this.session = { config, sim, hud, models, sounds, effects, settled: false, after: 0, tape, replay: null };
     this.camera.snap(world.path.headingAt(sim.player.road.s));
     this.updateView(0.016);
     await Promise.race([
@@ -309,6 +320,7 @@ export class Game implements GameApi {
   private settle(s: Session): void {
     if (s.settled) return;
     s.settled = true;
+    s.tape?.stop();
     const { race, player } = s.sim, me = race.player, failed = race.end === 'finish' || race.end === null ? null : race.end;
     const result: RaceResult = {
       config: s.config, failed, position: failed ? race.racers.length : me.position, racers: race.racers.length, time: me.finishTime || race.time,
@@ -321,7 +333,53 @@ export class Game implements GameApi {
     if (s.config.mode === 'freeroam') { this.toast(`Banked ${result.driftScore.toLocaleString('en-US')} points for ${reward.credits.toLocaleString('en-US')} cr`); this.leave('main'); return; }
     if (failed || (race.racers.length > 1 && me.position > 3)) this.audio.lose(); else this.audio.win();
     this.audio.music.play('menu');
-    this.ui.show(screens.results(result, reward, { restart: () => this.start(s.config), garage: () => this.leave('garage'), menu: () => this.leave(s.config.careerEvent ? 'career' : 'main') }));
+    const ended = this.state, show = () => {
+      this.state = ended;
+      this.ui.show(screens.results(result, reward, { restart: () => this.start(s.config), replay: () => this.watch(s, show), garage: () => this.leave('garage'), menu: () => this.leave(s.config.careerEvent ? 'career' : 'main') }));
+    };
+    show();
+  }
+
+  // --- Replay -----------------------------------------------------------------------------------
+
+  private watch(s: Session, done: () => void): void {
+    if (!s.tape || s.replay) return;
+    const { sim } = s, player = new ReplayPlayer(s.tape, sim.vehicles, sim.path), camera = new ReplayCamera(this.stage.camera, sim.path);
+    let watched = 0;
+    const screen = replayScreen({
+      player, camera, names: sim.race.racers.map((r) => r.name),
+      watching: () => watched,
+      watch: (car) => { watched = car; },
+      pick: () => this.sound('pick'),
+      exit: () => this.stopWatching(s, done),
+    });
+    s.replay = { player, camera, screen, get car() { return watched; } };
+    s.models.forEach((m) => m.repair());
+    this.state = 'replay';
+    this.audio.music.play('off');
+    this.ui.show(screen);
+  }
+
+  private stopWatching(s: Session, done: () => void): void {
+    if (!s.replay) return;
+    s.replay.player.dress(s.models, true);
+    s.replay.player.release();
+    s.replay = null;
+    s.effects.clear();
+    s.sim.collisions.contacts.length = 0;
+    this.camera.snap(s.sim.path.headingAt(s.sim.player.road.s));
+    this.audio.duck(false);
+    this.audio.music.play('menu');
+    done();
+  }
+
+  private playReplay(s: Session, r: Replay, dt: number): void {
+    if (r.player.jumped) s.effects.clear();
+    const jumped = r.player.jumped, passed = r.player.advance(dt, s.sim.collisions.contacts);
+    r.player.dress(s.models);
+    this.audio.duck(!r.player.playing);
+    this.updateView(passed, jumped);
+    r.screen.update(dt);
   }
 
   // --- Frame ------------------------------------------------------------------------------------
@@ -335,6 +393,8 @@ export class Game implements GameApi {
     const s = this.session;
     if (!s) {
       this.garageScene.update(dt, this.stage.camera);
+    } else if (s.replay) {
+      this.playReplay(s, s.replay, dt);
     } else if (this.state !== 'paused') {
       s.sim.update(dt, this.input.controls);
       this.handleEvents(s);
@@ -371,8 +431,9 @@ export class Game implements GameApi {
     player.drift.events.length = 0;
   }
 
-  private updateView(dt: number): void {
-    const s = this.session!, { sim, models, sounds } = s, { player } = sim, world = this.track!.world, { physics } = player;
+  /** @param dt time that passed in the picture: slowed down or zero in a replay */
+  private updateView(dt: number, jumped = false): void {
+    const s = this.session!, { sim, models, sounds, replay } = s, focus = replay?.car ?? 0, player = sim.vehicles[focus], world = this.track!.world, { physics } = player;
     const sheltered = world.path.inRange(player.road.s, world.path.def.tunnels) && Math.abs(player.road.lat) < world.path.wall + 2;
     sim.vehicles.forEach((v, i) => {
       models[i].pose(v.physics, sim.alpha);
@@ -381,32 +442,38 @@ export class Game implements GameApi {
       sounds[i].update(dt, dist, v.isPlayer ? 0 : side, sheltered);
       models[i].update(dt, p, p.gear > 0 ? v.controls.brake > 0.1 || p.frozen : v.controls.throttle > 0.1, v.nitro.active, sounds[i].popped);
       if (v.damage.pending.length) {
+        s.tape?.dent(i, v.damage.pending, v.damage.front, v.damage.rear);
         models[i].dent(v.damage.pending);
         models[i].setLooseness(v.damage.front, v.damage.rear);
         v.damage.pending.length = 0;
       }
     });
-    if (player.impact > 1) { this.camera.hit(player.impact); this.hitFx = Math.max(this.hitFx, clamp01(player.impact / 14)); }
+    if (player.impact > 1 && !replay) { this.camera.hit(player.impact); this.hitFx = Math.max(this.hitFx, clamp01(player.impact / 14)); }
     for (const v of sim.vehicles) v.impact = 0;
 
     const cam = this.stage.camera, ground = world.terrain ? world.terrain.heightAt(cam.position.x, cam.position.z) : -10;
-    this.camera.update(dt, player, models[0], ground, sim.race.phase === 'ended' && s.after > 0.7, world.path);
+    if (replay) replay.camera.update(dt, player, jumped);
+    else {
+      this.camera.update(dt, player, models[0], ground, sim.race.phase === 'ended' && s.after > 0.7, world.path);
+      s.tape?.touch(sim.collisions.contacts);
+    }
     s.effects.update(dt, sim, this.stage.renderer.domElement.height, physics.position);
-    world.weather.update(dt, models[0].root.position, cam.position, physics.velocity, sheltered);
+    world.weather.update(dt, models[focus].root.position, cam.position, physics.velocity, sheltered);
     world.update(this.time, player.road.s);
     this.audio.setTunnel(sheltered);
 
     // The mirror lies in the road under the car and tilts with the gradient.
     const i = Math.max(0, player.road.index), slope = world.path.slope[i];
     const onRoad = Math.abs(player.road.lat) < world.path.wall + 1;
-    this.v.copy(models[0].root.position).setY(onRoad ? player.road.y : 0);
+    this.v.copy(models[focus].root.position).setY(onRoad ? player.road.y : 0);
     this.stage.setMirrorPlane(this.v, onRoad ? this.n.set(-world.path.tx[i] * slope, 1, -world.path.tz[i] * slope).normalize() : this.n.set(0, 1, 0));
     this.stage.useMirror = true;
 
     this.hitFx = damp(this.hitFx, 0, 6, dt);
     const fx = this.stage.post.level;
-    fx.speed = clamp01((physics.planarSpeed - 20) / 60);
-    fx.nitro = damp(fx.nitro, player.nitro.active ? 1 : 0, 6, dt);
+    // Speed blur belongs to the driver's view, not to a camera by the road.
+    fx.speed = replay ? 0 : clamp01((physics.planarSpeed - 20) / 60);
+    fx.nitro = damp(fx.nitro, player.nitro.active && !replay ? 1 : 0, 6, dt);
     fx.hit = this.hitFx;
   }
 
