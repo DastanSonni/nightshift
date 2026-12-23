@@ -1,6 +1,6 @@
 import {
   AdditiveBlending, BoxGeometry, BufferAttribute, BufferGeometry, CanvasTexture, Color, ConeGeometry, CylinderGeometry, DoubleSide,
-  Group, Mesh, MeshBasicMaterial, MeshPhysicalMaterial, MeshStandardMaterial, PlaneGeometry, SpotLight, Object3D, TorusGeometry, Vector3, Vector4,
+  Group, Mesh, MeshBasicMaterial, MeshPhysicalMaterial, MeshStandardMaterial, PlaneGeometry, ShaderChunk, ShaderMaterial, SpotLight, Object3D, TorusGeometry, Vector2, Vector3, Vector4,
 } from 'three';
 import type { Material } from 'three';
 import { clamp01, damp, lerp, noise2, smoothstep } from '../core/math';
@@ -8,7 +8,19 @@ import type { CarDef, VisualTuning } from '../core/types';
 import type { Hit } from '../race/DamageSystem';
 import { BodyBuilder, clean, merge, mirrorX, place, rounded, wheelGeometry, wing } from './BodyBuilder';
 import { SHAPES, type Quad } from './carShapes';
+import { noiseTexture } from '../track/materials';
 import type { VehiclePhysics } from './VehiclePhysics';
+
+const HEADLIGHT = 340, HEADLIGHT_DECAY = 1.05;
+/**
+ * Two lamps a metre and a half apart are drawn as one point. Close to it the formula blows up and bleaches walls and
+ * other cars, so lights with the headlights' decay start gently instead.
+ */
+ShaderChunk.lights_pars_begin = ShaderChunk.lights_pars_begin.replace(
+  'float distanceFalloff = 1.0 / max( pow( lightDistance, decayExponent ), 0.01 );',
+  `float distanceFalloff = 1.0 / max( pow( lightDistance, decayExponent ), 0.01 );
+  if ( decayExponent < 1.1 ) distanceFalloff = lightDistance * lightDistance / ( ( pow( lightDistance, decayExponent ) + 7.0 ) * ( lightDistance * lightDistance + 5.0 ) );`,
+);
 
 const trim = new MeshStandardMaterial({ color: 0x0b0c0f, roughness: 0.62, metalness: 0.2 });
 const tyreMat = new MeshStandardMaterial({ color: 0x0c0c0d, roughness: 0.92 });
@@ -42,6 +54,47 @@ const getBeam = () => (beamTex ??= radialTexture((g, s) => {
   g.fillStyle = r; g.beginPath(); g.moveTo(s * 0.38, s * 0.98); g.lineTo(s * 0.06, s * 0.05); g.lineTo(s * 0.94, s * 0.05); g.lineTo(s * 0.62, s * 0.98); g.fill();
 }));
 
+/** How far the underglow spills past the car, m. */
+const NEON_REACH = 1.5;
+/** Light from tubes under the sills: strongest beside the car, and gone by the edge of its plane without a visible rim. */
+function neonMaterial(color: string, halfWidth: number, halfLength: number): ShaderMaterial {
+  return new ShaderMaterial({
+    transparent: true, depthWrite: false, blending: AdditiveBlending, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2,
+    uniforms: { uColor: { value: new Color(color) }, uPower: { value: 1 }, uHalf: { value: new Vector2(halfWidth - 0.35, halfLength - 0.45) }, tNoise: { value: noiseTexture() } },
+    vertexShader: 'varying vec2 vP; varying vec2 vW; void main(){ vP = position.xz; vec4 w = modelMatrix * vec4(position, 1.); vW = w.xz; gl_Position = projectionMatrix * viewMatrix * w; }',
+    fragmentShader: /* glsl */ `
+      uniform vec3 uColor; uniform float uPower; uniform vec2 uHalf; uniform sampler2D tNoise; varying vec2 vP; varying vec2 vW;
+      void main(){
+        vec2 q = abs(vP) - uHalf;
+        float d = length(max(q, 0.)) / ${(NEON_REACH + 0.35).toFixed(2)};
+        float k = max(1. - d, 0.); k = k * k * k * (.3 + .7 * k);
+        // The road's own grain shows in the light.
+        k *= .7 + .6 * texture2D(tNoise, vW * .31).g;
+        gl_FragColor = vec4(uColor * k * uPower * .8, 1.);
+        #include <tonemapping_fragment>
+        #include <colorspace_fragment>
+      }`,
+  });
+}
+/** Exhaust flame: a pale core, shock rings and a tail that thins out to nothing. */
+function flameMaterial(): ShaderMaterial {
+  return new ShaderMaterial({
+    transparent: true, depthWrite: false, blending: AdditiveBlending, side: DoubleSide,
+    uniforms: { uColor: { value: new Color(0x2f7dff) }, uPhase: { value: 0 } },
+    vertexShader: 'varying float vT; varying vec3 vN, vV; void main(){ vT = position.z; vec4 m = modelViewMatrix * vec4(position, 1.); vN = normalize(normalMatrix * normal); vV = normalize(-m.xyz); gl_Position = projectionMatrix * m; }',
+    fragmentShader: /* glsl */ `
+      uniform vec3 uColor; uniform float uPhase; varying float vT; varying vec3 vN, vV;
+      void main(){
+        float body = max(pow(abs(dot(normalize(vN), normalize(vV))), 1.3), .4), fade = pow(1. - vT, 1.7);
+        float rings = .65 + .35 * cos(vT * 26. - uPhase * 1.2);
+        vec3 c = mix(vec3(.85, .93, 1.), uColor, smoothstep(0., .4, vT + (1. - body) * .35));
+        gl_FragColor = vec4(c * body * fade * mix(1., rings, smoothstep(.02, .2, vT)) * 2.8, 1.);
+        #include <tonemapping_fragment>
+        #include <colorspace_fragment>
+      }`,
+  });
+}
+
 /** The visible car. Rebuilt when the tuning changes; posed every frame from the physics state. */
 export class VehicleModel {
   readonly root = new Group();
@@ -59,7 +112,10 @@ export class VehicleModel {
   private readonly tail: MeshStandardMaterial;
   private readonly head: MeshStandardMaterial;
   private readonly reverse: MeshStandardMaterial;
-  private readonly neonMat: MeshBasicMaterial | null = null;
+  private neonMat: ShaderMaterial | null = null;
+  private readonly flameMat: ShaderMaterial;
+  /** Light the tail throws on the road: red, brighter under braking, blue with nitro. */
+  private rearGlow!: MeshBasicMaterial;
   private readonly steeringWheel = new Group();
   private flame = 0;
   private brakeGlow = 0;
@@ -73,6 +129,7 @@ export class VehicleModel {
   constructor(readonly def: CarDef, visual: VisualTuning, options: { headlight: boolean; shadows: boolean; interior: boolean }) {
     const shape = SHAPES[def.id], { dims } = def, W = dims.width / 2, L = dims.length;
     const b = new BodyBuilder(shape, dims);
+    this.flameMat = this.mat(flameMaterial());
     const drop = (visual.lowering - 0.3) * 0.075;
     this.chassis.position.y = -drop;
     this.root.add(this.chassis);
@@ -214,10 +271,10 @@ export class VehicleModel {
     }
 
     this.buildGlow(visual.neon, options.headlight, L, W, shape.headlights[0]);
-    if (visual.neon) this.neonMat = this.root.userData.neon as MeshBasicMaterial;
     if (options.headlight) {
-      this.spot = new SpotLight(0xe6eeff, 270, 130, 0.52, 0.8, 1.05);
-      this.spot.position.set(0, 0.85, -L / 2 + 0.2);
+      // Just ahead of the nose, so that it never lights the car's own bonnet.
+      this.spot = new SpotLight(0xe6eeff, HEADLIGHT, 130, 0.52, 0.8, HEADLIGHT_DECAY);
+      this.spot.position.set(0, 0.72, -L / 2 - 0.08);
       const target = new Object3D();
       target.position.set(0, -0.25, -L / 2 - 16);
       this.chassis.add(this.spot, target);
@@ -241,7 +298,7 @@ export class VehicleModel {
 
   private paintMaterial(color: string, b: BodyBuilder): MeshPhysicalMaterial {
     const { dims } = b, m = this.mat(new MeshPhysicalMaterial({
-      color, metalness: 0.42, roughness: 0.34, clearcoat: 1, clearcoatRoughness: 0.08, envMapIntensity: 1.15, side: DoubleSide,
+      color, metalness: 0.58, roughness: 0.36, clearcoat: 1, clearcoatRoughness: 0.05, envMapIntensity: 1.5, side: DoubleSide,
     }));
     const arch = { value: new Vector3(b.axleZ(true), b.axleZ(false), dims.wheelRadius * 1.11) };
     const extra = { value: new Vector3(dims.wheelRadius + 0.02, dims.width / 2 - 0.46, 0) };
@@ -266,6 +323,12 @@ export class VehicleModel {
         float worn = clamp(vDent * 1.3, 0., 1.) * scratch(vObj);
         diffuseColor.rgb = mix(diffuseColor.rgb, vec3(.19,.185,.18), worn * .85);
         diffuseColor.rgb *= 1. - clamp(vDent, 0., 1.) * .35;
+        // Metallic flake, faded out before the grains get smaller than a pixel.
+        float grain = length(fwidth(vObj)) * 190.;
+        float flake = grain < 1. ? h31(floor(vObj * 190.)) * smoothstep(1., .35, grain) : 0.;
+        // The base coat darkens where the panel turns away, which is what gives metallic paint its depth.
+        float turn = clamp(dot(normalize(vNormal), normalize(vViewPosition)), 0., 1.);
+        diffuseColor.rgb *= mix(.5, 1.08, sqrt(turn)) * (1. + (flake - .3 * step(.001, flake)) * .7);
         if (!gl_FrontFacing) diffuseColor.rgb = vec3(.018, .018, .022);`)
         .replace('#include <roughnessmap_fragment>', '#include <roughnessmap_fragment>\nroughnessFactor = mix(roughnessFactor, .8, max(worn, vDent * .4));\nif (!gl_FrontFacing) roughnessFactor = 1.;')
         .replace('#include <lights_physical_fragment>', '#include <lights_physical_fragment>\nmaterial.clearcoat *= (1. - max(worn, vDent * .5)) * (gl_FrontFacing ? 1. : 0.);')
@@ -314,11 +377,10 @@ export class VehicleModel {
     this.loose.push({ obj: kit, zone: 'rear', seed: 2 });
     void tailY;
 
-    const flameMat = this.mat(new MeshBasicMaterial({ color: 0x6fb4ff, transparent: true, opacity: 0.85, blending: AdditiveBlending, depthWrite: false }));
-    const g = new ConeGeometry(0.055, 1, 12, 1, true).rotateX(Math.PI / 2).translate(0, 0, 0.5);
+    const g = new ConeGeometry(0.062, 1, 16, 6, true).rotateX(Math.PI / 2).translate(0, 0, 0.5);
     this.geometries.push(g);
     for (const p of this.exhausts) {
-      const f = new Mesh(g, flameMat);
+      const f = new Mesh(g, this.flameMat);
       f.position.copy(p);
       f.visible = false;
       f.layers.set(1);
@@ -370,7 +432,7 @@ export class VehicleModel {
 
   /** Contact shadow, underglow and cheap light pools; these are what sell the car at night on low settings. */
   private buildGlow(neon: string, headlight: boolean, L: number, W: number, lamp: Quad): void {
-    const flat = (w: number, l: number, mat: MeshBasicMaterial, y: number, z: number) => {
+    const flat = (w: number, l: number, mat: Material, y: number, z: number) => {
       const m = this.add(this.root, new PlaneGeometry(w, l).rotateX(-Math.PI / 2), this.mat(mat), false);
       m.position.set(0, y, z);
       m.layers.set(1);
@@ -380,13 +442,12 @@ export class VehicleModel {
     const base = { transparent: true, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2 };
     flat(W * 2.75, L * 1.24, new MeshBasicMaterial({ ...base, map: getShadow(), opacity: 0.85 }), 0.022, 0);
     if (neon) {
-      const mat = new MeshBasicMaterial({ ...base, map: getGlow(), color: new Color(neon).multiplyScalar(1.5), blending: AdditiveBlending });
-      flat(W * 4.2, L * 1.5, mat, 0.03, 0).renderOrder = 3;
-      this.root.userData.neon = mat;
+      this.neonMat = neonMaterial(neon, W, L / 2);
+      flat(W * 2 + NEON_REACH * 2, L + NEON_REACH * 2, this.neonMat, 0.03, 0).renderOrder = 3;
       const tube = this.mat(new MeshBasicMaterial({ color: new Color(neon).multiplyScalar(2.5) }));
       for (const s of [-1, 1]) this.add(this.chassis, place(new CylinderGeometry(0.012, 0.012, L * 0.42, 6), s * (W - 0.16), 0.15, 0, Math.PI / 2), tube, false);
     }
-    flat(W * 3, 2.4, new MeshBasicMaterial({ ...base, map: getGlow(), color: 0x2c0406, blending: AdditiveBlending }), 0.026, L / 2 + 0.7).renderOrder = 3;
+    flat(W * 3, 2.4, (this.rearGlow = new MeshBasicMaterial({ ...base, map: getGlow(), color: 0x2c0406, blending: AdditiveBlending })), 0.026, L / 2 + 0.7).renderOrder = 3;
     if (!headlight) this.beam = flat(7, 15, new MeshBasicMaterial({ ...base, map: getBeam(), color: 0x4a5160, blending: AdditiveBlending }), 0.035, -L / 2 - 7.2);
     if (this.beam) this.beam.renderOrder = 3;
     void lamp;
@@ -407,26 +468,32 @@ export class VehicleModel {
     });
     this.steeringWheel.rotation.z = -p.steer * 3.2;
     this.brakeGlow = damp(this.brakeGlow, braking ? 1 : 0, 22, dt);
-    this.tail.emissiveIntensity = lerp(1.4, 7, this.brakeGlow);
+    this.tail.emissiveIntensity = lerp(1.4, 5.2, this.brakeGlow);
     this.reverse.emissiveIntensity = p.gear < 0 ? 3 : 0;
     this.flame = damp(this.flame, boost ? 1 : 0, boost ? 14 : 9, dt);
     if (backfire) this.flame = Math.max(this.flame, 0.6);
     for (const f of this.flames) {
       f.visible = this.flame > 0.04;
-      const k = this.flame * (0.75 + Math.random() * 0.5);
-      f.scale.set(0.8 + k * 0.7, 0.8 + k * 0.7, k * 0.8);
-      (f.material as MeshBasicMaterial).color.set(boost ? 0x5fa8ff : 0xff9a3a).multiplyScalar(2.6);
+      const k = this.flame * (0.8 + Math.random() * 0.4);
+      f.scale.set(0.8 + k * 0.6, 0.8 + k * 0.6, k * 1.05);
     }
+    if (this.flame > 0.04) {
+      const u = this.flameMat.uniforms;
+      u.uColor.value.set(boost ? 0x2f7dff : 0xff7a22);
+      u.uPhase.value = Math.random();
+    }
+    this.rearGlow.color.setRGB(0.025 + this.brakeGlow * 0.075, 0.0012, 0.0018);
+    if (boost) { this.rearGlow.color.g += this.flame * 0.05; this.rearGlow.color.b += this.flame * 0.2; }
   }
 
   setLights(on: boolean): void {
     this.head.emissiveIntensity = on ? 5 : 0.6;
-    if (this.spot) this.spot.intensity = on ? 270 : 0;
+    if (this.spot) this.spot.intensity = on ? HEADLIGHT : 0;
     if (this.beam) this.beam.visible = on;
   }
 
   pulseNeon(t: number): void {
-    if (this.neonMat) this.neonMat.opacity = 0.85 + Math.sin(t * 2.2) * 0.15;
+    if (this.neonMat) this.neonMat.uniforms.uPower.value = 0.85 + Math.sin(t * 2.2) * 0.15;
   }
 
   /** Push metal in around each impact and mark the paint there. */

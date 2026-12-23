@@ -21,7 +21,7 @@ const ScreenShader = {
         for (int i = 0; i < 7; i++) col += texture2D(tDiffuse, vUv - c * blur * (float(i) / 7. + j)).rgb;
         col /= 7.;
       } else col = texture2D(tDiffuse, vUv).rgb;
-      float ca = (.0012 + uHit * .012 + uNitro * .0035) * r;
+      float ca = (.0012 + uHit * .012 + uNitro * .0016) * r;
       col.r = mix(col.r, texture2D(tDiffuse, vUv - c * (blur * .5 + ca * 2.)).r, .65);
       col.b = mix(col.b, texture2D(tDiffuse, vUv - c * (blur * .5) + c * ca * 2.).b, .65);
       col = mix(col, vec3(dot(col, vec3(.2126, .7152, .0722))), uMono) * uTint;
@@ -32,6 +32,10 @@ const ScreenShader = {
 };
 
 const BLOOM = 0.42;
+/** Brightest light the glow is built from. Lamps and headlights are far above it, and would drown everything near them. */
+const BLOOM_CEILING = 3;
+/** The glow is blurred anyway, so it is built from a smaller picture. */
+const BLOOM_SCALE = 0.8;
 
 /** Bloom, speed blur, vignette and tone mapping. */
 export class PostFX {
@@ -58,6 +62,12 @@ export class PostFX {
     const composer = new EffectComposer(this.renderer, target);
     composer.addPass(new RenderPass(scene, camera));
     if (q.bloom) composer.addPass((this.bloom = new UnrealBloomPass(new Vector2(width, height), BLOOM, 0.62, 0.92)));
+    if (this.bloom) {
+      const { bloom } = this, m = bloom.materialHighPassFilter, resize = bloom.setSize.bind(bloom);
+      bloom.setSize = (w, h) => resize(w * BLOOM_SCALE, h * BLOOM_SCALE);
+      bloom.setSize(width * pr, height * pr);
+      m.fragmentShader = m.fragmentShader.replace('float v = luminance( texel.xyz );', `float v = luminance( texel.xyz );\n texel.rgb *= min( 1.0, ${BLOOM_CEILING.toFixed(1)} / max( max( texel.r, texel.g ), max( texel.b, 0.001 ) ) );`);
+    }
     if (q.screenFx) composer.addPass((this.screen = new ShaderPass(ScreenShader)));
     composer.addPass(new OutputPass());
     this.composer = composer;

@@ -16,8 +16,17 @@ export class SkidMarks {
     for (let i = 0; i < QUADS; i++) idx.set([i * 4, i * 4 + 1, i * 4 + 2, i * 4 + 1, i * 4 + 3, i * 4 + 2], i * 6);
     g.setAttribute('position', new BufferAttribute(this.pos, 3).setUsage(DynamicDrawUsage));
     g.setAttribute('color', new BufferAttribute(this.col, 4).setUsage(DynamicDrawUsage));
+    const across = new Float32Array(QUADS * 4).map((_, i) => i % 2);
+    g.setAttribute('across', new BufferAttribute(across, 1));
     g.setIndex(new BufferAttribute(idx, 1));
-    this.mesh = new Mesh(g, new MeshBasicMaterial({ vertexColors: true, transparent: true, depthWrite: false, side: 2, polygonOffset: true, polygonOffsetFactor: -3, polygonOffsetUnits: -3 }));
+    const rubber = new MeshBasicMaterial({ vertexColors: true, transparent: true, depthWrite: false, side: 2, polygonOffset: true, polygonOffsetFactor: -3, polygonOffsetUnits: -3 });
+    // Shoulders of the tread press hardest; the edges are soft and the grooves show through.
+    rubber.onBeforeCompile = (s) => {
+      s.vertexShader = s.vertexShader.replace('#include <common>', '#include <common>\nattribute float across; varying float vX;').replace('#include <begin_vertex>', '#include <begin_vertex>\nvX = across;');
+      s.fragmentShader = s.fragmentShader.replace('#include <common>', '#include <common>\nvarying float vX;')
+        .replace('#include <color_fragment>', '#include <color_fragment>\nfloat e = abs(vX - .5) * 2., w = fwidth(vX);\ndiffuseColor.a *= smoothstep(1., .82, e) * mix(1., .72 + .28 * smoothstep(.3, .75, e) - .22 * step(.5, fract(vX * 5.)), smoothstep(.16, .05, w));');
+    };
+    this.mesh = new Mesh(g, rubber);
     this.mesh.frustumCulled = false;
     this.mesh.layers.set(1);
     this.mesh.renderOrder = 1;
@@ -37,7 +46,7 @@ export class SkidMarks {
     this.side.copy(p).sub(prev.at).cross(normal).normalize().multiplyScalar(width / 2);
     const l = p.clone().sub(this.side).addScaledVector(normal, 0.018), r = p.clone().add(this.side).addScaledVector(normal, 0.018);
     if (prev.a === 0) { prev.l.copy(prev.at).sub(this.side).addScaledVector(normal, 0.018); prev.r.copy(prev.at).add(this.side).addScaledVector(normal, 0.018); }
-    const i = this.next, a = Math.min(0.72, strength * 0.75);
+    const i = this.next, a = Math.min(0.9, strength * 0.95);
     this.next = (i + 1) % QUADS;
     this.pos.set([prev.l.x, prev.l.y, prev.l.z, prev.r.x, prev.r.y, prev.r.z, l.x, l.y, l.z, r.x, r.y, r.z], i * 12);
     this.col.set([0.008, 0.008, 0.01, prev.a, 0.008, 0.008, 0.01, prev.a, 0.008, 0.008, 0.01, a, 0.008, 0.008, 0.01, a], i * 16);

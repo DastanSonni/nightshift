@@ -8,7 +8,7 @@ import type { SolidBox } from '../vehicle/PhysicsWorld';
 import { BodyBuilder, merge, place } from '../vehicle/BodyBuilder';
 import { SHAPES } from '../vehicle/carShapes';
 import { CARS } from '../data/cars';
-import { buildingMaterial, noiseTexture, signAtlas, SIGNS } from './materials';
+import { buildingMaterial, noiseTexture, signAtlas, SIGNS, vendingMaterial } from './materials';
 import type { Terrain } from './Terrain';
 import { instances, type InstanceSpec, type TrackBuilder } from './TrackBuilder';
 import type { TrackPath } from './TrackPath';
@@ -116,7 +116,7 @@ export function tokyo(b: TrackBuilder, density: number): Scenery {
       screens.push({ x: k.x + nx * (k.hx + 0.15), y: Math.min(k.hy * 1.45, 26), z: k.z + nz * (k.hz + 0.15), yaw: Math.atan2(nx, nz), sx: s, sy: s * 0.62 });
     }
   }
-  const signMat = new MeshBasicMaterial({ map: signAtlas(), color: new Color(2.1, 2.1, 2.1) });
+  const signMat = new MeshBasicMaterial({ map: signAtlas(), color: new Color(1.8, 1.8, 1.8) });
   signMat.onBeforeCompile = (s) => {
     s.vertexShader = s.vertexShader.replace('#include <common>', '#include <common>\nattribute float cell;')
       .replace('#include <uv_vertex>', '#include <uv_vertex>\nvMapUv = (vec2(mod(cell, 4.), 3. - floor(cell / 4.)) + uv) * .25;');
@@ -165,7 +165,7 @@ export function tokyo(b: TrackBuilder, density: number): Scenery {
   wire.setAttribute('position', new Float32BufferAttribute(wires, 3));
   group.add(new LineSegments(wire, new LineBasicMaterial({ color: 0x0a0b10 })));
   group.add(instances(new BoxGeometry(1.05, 1.85, 0.72).translate(0, 0.93, 0), new MeshStandardMaterial({ color: 0xffffff, roughness: 0.5 }), vend));
-  group.add(instances(new PlaneGeometry(0.88, 1.15).translate(0, 1.18, 0.37), glow(0xeaf3ff, 2.6), vend.map((v) => ({ ...v, color: undefined }))));
+  group.add(instances(new PlaneGeometry(0.88, 1.15).translate(0, 1.18, 0.37), vendingMaterial(), vend.map((v) => ({ ...v, color: undefined }))));
   group.add(parkedCars(cars));
 
   // Expressway decks crossing overhead.

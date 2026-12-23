@@ -20,7 +20,7 @@ export class VehicleEffects {
   constructor(scene: Scene, q: QualityProfile, private readonly raining: boolean, smokeTint: string) {
     this.smoke = new ParticlePool(q.smoke, { size: 0.5, grow: 2.9, life: 1.5, gravity: -0.55, drag: 1.7, additive: false, alpha: 0.34 }, puffSprite(true));
     this.sparks = new ParticlePool(q.sparks, { size: 0.05, grow: 0, life: 0.55, gravity: 11, drag: 0.6, additive: true, alpha: 1 }, puffSprite(false));
-    this.smokeColor.lerp(new Color(smokeTint), 0.25).multiplyScalar(0.55);
+    this.smokeColor.lerp(new Color(smokeTint), 0.3).multiplyScalar(0.7);
     scene.add(this.smoke.points, this.sparks.points, this.marks.mesh);
   }
 

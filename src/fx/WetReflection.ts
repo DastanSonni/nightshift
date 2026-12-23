@@ -80,7 +80,7 @@ export const MIRROR_GLSL = /* glsl */ `
     // Rough wet tarmac smears highlights toward the viewer, so spread the samples vertically.
     for (int i = 0; i < 6; i++) {
       float o = (float(i) - 2.) * blur;
-      c += min(texture2D(tMirror, uv - vec2(bump.y * .4, o * .055), blur * 3.2).rgb, vec3(7.));
+      c += min(texture2D(tMirror, uv - vec2(bump.y * .4, o * .055), blur * 3.2).rgb, vec3(2.2));
     }
     return c / 6.;
   }`;

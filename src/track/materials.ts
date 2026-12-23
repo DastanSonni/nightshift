@@ -1,4 +1,4 @@
-import { CanvasTexture, Color, DataTexture, LinearFilter, LinearMipmapLinearFilter, MeshStandardMaterial, RepeatWrapping, RGBAFormat, SRGBColorSpace, Vector2, Vector4 } from 'three';
+import { CanvasTexture, Color, DataTexture, DoubleSide, LinearFilter, LinearMipmapLinearFilter, MeshBasicMaterial, MeshStandardMaterial, RepeatWrapping, RGBAFormat, SRGBColorSpace, Vector2, Vector4 } from 'three';
 import { noise2, rng } from '../core/math';
 import type { TrackDef } from '../data/tracks';
 import { MIRROR_GLSL, type WetReflection } from '../fx/WetReflection';
@@ -100,7 +100,8 @@ export function roadMaterial(def: TrackDef, length: number, mirror: WetReflectio
       .replace('#include <roughnessmap_fragment>', `float roughnessFactor = mix(mix(.92, .8, paint), .3, damp1 * .85);
         roughnessFactor = mix(roughnessFactor, .09, puddle);`)
       // The mirror already shows the real street; the baked environment would add false colour on top.
-      .replace('#include <lights_fragment_end>', 'radiance *= uMirrorOn > .5 ? .04 : .45;\n#include <lights_fragment_end>')
+      // The same goes for lamp glints: on a smooth puddle a point light is a white disc.
+      .replace('#include <lights_fragment_end>', 'radiance *= uMirrorOn > .5 ? .04 : .45;\n#include <lights_fragment_end>\nreflectedLight.directSpecular = min(reflectedLight.directSpecular * (uMirrorOn > .5 ? .08 : .4), vec3(.25));')
       .replace('#include <opaque_fragment>', `
         ${kind === 'track' ? `
         if (uRoad.z > 0.) {
@@ -128,6 +129,49 @@ export function roadMaterial(def: TrackDef, length: number, mirror: WetReflectio
         #include <opaque_fragment>`);
   };
   m.customProgramCacheKey = () => `road-${kind}-${def.id}`;
+  return m;
+}
+
+/** Tunnel lining: panels with joints, a dark base, a reflective stripe and pools of light under the strips. Reads `road`: metres along, metres up. */
+export function tunnelMaterial(color: number, strip: number): MeshStandardMaterial {
+  const m = new MeshStandardMaterial({ color, roughness: 0.62, side: DoubleSide });
+  m.onBeforeCompile = (s) => {
+    s.uniforms.tNoise = { value: noiseTexture() };
+    s.vertexShader = s.vertexShader.replace('#include <common>', '#include <common>\nattribute vec2 road; varying vec2 vRoad;').replace('#include <begin_vertex>', '#include <begin_vertex>\nvRoad = road;');
+    s.fragmentShader = s.fragmentShader.replace('#include <common>', '#include <common>\nvarying vec2 vRoad; uniform sampler2D tNoise;')
+      .replace('#include <color_fragment>', `#include <color_fragment>
+        float along = vRoad.x, up = vRoad.y, wall = smoothstep(4.3, 4.1, up);
+        vec2 px = fwidth(vRoad) + 1e-4;
+        // Joints fade out before they get thinner than a pixel.
+        float jx = abs(fract(along / 3. + .5) - .5) * 3., jy = abs(fract(up / 1.05 + .5) - .5) * 1.05;
+        float joint = max(smoothstep(.03 + px.x, .03, jx) * smoothstep(.5, .08, px.x), smoothstep(.02 + px.y, .02, jy) * smoothstep(.3, .05, px.y) * wall);
+        float streak = texture2D(tNoise, vec2(along * .21, up * .012)).r;
+        diffuseColor.rgb *= mix(.92, .56 + .55 * streak, wall) * (1. - joint * .55);
+        diffuseColor.rgb *= mix(.4, 1., smoothstep(.95, 1.02, up)) * mix(.55, 1., wall);
+        float stripe = smoothstep(1.28, 1.3, up) * smoothstep(1.46, 1.44, up);
+        diffuseColor.rgb = mix(diffuseColor.rgb, vec3(.75, .3, .04), stripe * .85);`)
+      .replace('#include <emissivemap_fragment>', `float pool = .5 + .5 * cos((along / ${strip.toFixed(3)} - .3) * 6.2832);
+        totalEmissiveRadiance += diffuseColor.rgb * vec3(1., .74, .42) * (.07 + .34 * pool * pool * smoothstep(-1.5, 5., up)) + vec3(1., .42, .06) * stripe * .1;`)
+      // The headlights should show the wall, not bleach it.
+      .replace('#include <opaque_fragment>', 'outgoingLight = outgoingLight / (1. + .55 * max(outgoingLight.r, max(outgoingLight.g, outgoingLight.b)));\n#include <opaque_fragment>');
+  };
+  m.customProgramCacheKey = () => `tunnel-${strip.toFixed(3)}`;
+  return m;
+}
+
+/** Vending machine front: rows of lit cans rather than one white sheet. */
+export function vendingMaterial(): MeshBasicMaterial {
+  const m = new MeshBasicMaterial({ color: 0xeaf3ff });
+  m.onBeforeCompile = (s) => {
+    s.vertexShader = s.vertexShader.replace('#include <common>', '#include <common>\nvarying vec2 vU;').replace('#include <begin_vertex>', '#include <begin_vertex>\nvU = uv;');
+    s.fragmentShader = s.fragmentShader.replace('#include <common>', '#include <common>\nvarying vec2 vU;')
+      .replace('#include <color_fragment>', `
+        vec2 g = vU * vec2(6., 4.), id = floor(g), c = fract(g);
+        float can = smoothstep(.16, .22, c.x) * smoothstep(.84, .78, c.x) * smoothstep(.14, .18, c.y) * smoothstep(.86, .8, c.y);
+        vec3 tint = .5 + .5 * cos(6.2832 * (fract(sin(dot(id, vec2(12.99, 78.2))) * 43758.5) + vec3(0., .33, .67)));
+        float near = smoothstep(.9, .3, fwidth(g.x));
+        diffuseColor.rgb *= mix(vec3(.95), mix(vec3(1.15), tint * .8 + .1, can), near) * (.8 + .35 * c.y);`);
+  };
   return m;
 }
 
@@ -204,7 +248,12 @@ export function signAtlas(): CanvasTexture {
     const x = (i % 4) * 256, y = Math.floor(i / 4) * 512, solid = i % 3 === 0;
     g.save();
     g.translate(x, y);
-    if (solid) { g.fillStyle = color; g.fillRect(14, 14, 228, 484); }
+    // A lit panel is a large area: dimmer than a thin tube, or the letters drown in it.
+    if (solid) {
+      const lit = g.createLinearGradient(0, 14, 0, 498);
+      for (const [at, a] of [[0, 0.62], [0.5, 0.82], [1, 0.62]] as const) lit.addColorStop(at, color + Math.round(a * 255).toString(16).padStart(2, '0'));
+      g.fillStyle = lit; g.fillRect(14, 14, 228, 484);
+    }
     else { g.strokeStyle = color; g.lineWidth = 9; g.shadowColor = color; g.shadowBlur = 20; g.strokeRect(20, 20, 216, 472); }
     g.fillStyle = solid ? '#140a0c' : color;
     g.shadowBlur = solid ? 0 : 24;

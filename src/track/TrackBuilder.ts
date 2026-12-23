@@ -6,7 +6,7 @@ import type { Material } from 'three';
 import { loopDelta } from '../core/math';
 import { merge, place } from '../vehicle/BodyBuilder';
 import type { WetReflection } from '../fx/WetReflection';
-import { noiseTexture, roadMaterial, type SurfaceUniforms } from './materials';
+import { noiseTexture, roadMaterial, tunnelMaterial, type SurfaceUniforms } from './materials';
 import type { TrackPath } from './TrackPath';
 
 /** Extrude a cross-section [lateral, height] along part of the road. */
@@ -209,12 +209,11 @@ export class TrackBuilder {
       const i0 = Math.round(a * path.count), i1 = Math.round(b * path.count), w = path.wall + 0.44, h = 6.2;
       const arch: [number, number][] = [[-w, 0], [-w - 0.1, 2.2], [-w + 0.25, 4], [-w * 0.72, 5.4], [-w * 0.35, h], [w * 0.35, h], [w * 0.72, 5.4], [w - 0.25, 4], [w + 0.1, 2.2], [w, 0]];
       const inner = sweep(path, arch, i0, i1)!;
-      const tile = new MeshStandardMaterial({ color, roughness: 0.45, side: DoubleSide });
-      tile.onBeforeCompile = (s) => {
-        s.vertexShader = s.vertexShader.replace('#include <common>', '#include <common>\nvarying vec3 vW;').replace('#include <project_vertex>', '#include <project_vertex>\nvW = transformed;');
-        s.fragmentShader = s.fragmentShader.replace('#include <common>', '#include <common>\nvarying vec3 vW;')
-          .replace('#include <emissivemap_fragment>', 'totalEmissiveRadiance += diffuseColor.rgb * vec3(1., .74, .42) * .16;');
-      };
+      // Metres along and up for each vertex; the ceiling carries on past the walls.
+      const lining = new Float32Array((i1 - i0 + 1) * arch.length * 2);
+      for (let k = i0; k <= i1; k++) arch.forEach(([, y], j) => lining.set([(k - i0) * path.step, y], ((k - i0) * arch.length + j) * 2));
+      inner.setAttribute('road', new BufferAttribute(lining, 2));
+      const tile = tunnelMaterial(color, path.step * 5);
       this.group.add(new Mesh(inner, tile));
       const shell = sweep(path, [[-w - 1.6, -0.3], [-w - 1.6, h + 1.4], [w + 1.6, h + 1.4], [w + 1.6, -0.3]], i0, i1)!;
       const conc = new MeshStandardMaterial({ color: 0x4a4d54, roughness: 0.9, side: DoubleSide });
