@@ -1,17 +1,15 @@
 import {
   AdditiveBlending, BoxGeometry, BufferAttribute, BufferGeometry, CanvasTexture, Color, ConeGeometry, CylinderGeometry, DoubleSide,
-  Group, Mesh, MeshBasicMaterial, MeshPhysicalMaterial, MeshStandardMaterial, PlaneGeometry, ShaderChunk, ShaderMaterial, SpotLight, Object3D, TorusGeometry, Vector2, Vector3, Vector4,
+  Group, Mesh, MeshBasicMaterial, MeshPhysicalMaterial, MeshStandardMaterial, PlaneGeometry, ShaderChunk, ShaderMaterial, SpotLight, Object3D, TorusGeometry, Vector2, Vector3,
 } from 'three';
 import type { Material } from 'three';
 import { clamp01, damp, lerp, noise2, smoothstep } from '../core/math';
 import type { CarDef, VisualTuning } from '../core/types';
 import type { Hit } from '../race/DamageSystem';
-import { BodyBuilder, clean, merge, mirrorX, place, rounded, wing, type Axis } from './BodyBuilder';
+import { merge, mirrorX, place } from './geometry';
 import { inkMaterial, SKETCH_GLSL, sketchUniforms } from './sketch';
 import { wheelGeometry } from './wheels';
-import { SHAPES, type Quad } from './carShapes';
 import { noiseTexture } from '../track/materials';
-import { DESIGNS } from './sedan/designs';
 import { sedanBody } from './sedan/cache';
 import { sedanInterior } from './sedan/interior';
 import type { VehiclePhysics } from './VehiclePhysics';
@@ -105,19 +103,19 @@ function flameMaterial(): ShaderMaterial {
 
 export interface ModelOptions { headlight: boolean; shadows: boolean; interior: boolean;
   /** Race traffic: also build a simple body, for the wet mirror and for when the car is far away. */
-  lod?: boolean }
+  lod?: boolean;
+  /** Rain on the paint: smoother and shinier, the same colour. */
+  wet?: boolean }
 /** Simple bodies are drawn on this layer when only the mirror should see them. */
 export const MIRROR_ONLY = 2;
 /** What the tuning parts and cameras need to know about a body, whichever way it was built. */
 interface Kit {
   paint: Material;
-  chinY: number; rearChinY: number; deckY: number; wingHeight: number;
+  chinY: number; rearChinY: number;
   eye: Vector3; hood: Vector3;
-  /** Sedans have their own wings and no bare lip under the nose. */
-  spoiler?(kind: number): { paint: BufferGeometry; dark: BufferGeometry | null };
+  spoiler(kind: number): { paint: BufferGeometry; dark: BufferGeometry | null };
   tailZ(x: number, y: number): number;
   axleZ(front: boolean): number;
-  patch(axis: Axis, q: Quad, lift: number): BufferGeometry;
   lip(axis: 'front' | 'rear', y: number, halfWidth: number, out: number, thick: number, inset?: number): BufferGeometry;
 }
 const steeringWheelGeometry = () => merge([new TorusGeometry(0.165, 0.015, 10, 36), place(new BoxGeometry(0.3, 0.03, 0.012), 0, 0, 0), place(new BoxGeometry(0.03, 0.16, 0.012), 0, -0.08, 0), new CylinderGeometry(0.04, 0.04, 0.02, 16).rotateX(Math.PI / 2)]);
@@ -149,6 +147,7 @@ export class VehicleModel {
   /** Light the tail throws on the road: red, brighter under braking, blue with nitro. */
   private rearGlow!: MeshBasicMaterial;
   private readonly steeringWheel = new Group();
+  private wet = false;
   private flame = 0;
   private brakeGlow = 0;
   private dentCount = 0;
@@ -160,6 +159,7 @@ export class VehicleModel {
 
   constructor(readonly def: CarDef, visual: VisualTuning, options: ModelOptions) {
     const { dims } = def, W = dims.width / 2, L = dims.length;
+    this.wet = !!options.wet;
     this.flameMat = this.mat(flameMaterial());
     this.ink = this.mat(inkMaterial(visual.body));
     const drop = (visual.lowering - 0.3) * 0.075;
@@ -173,9 +173,8 @@ export class VehicleModel {
     this.head = this.mat(new MeshStandardMaterial({ color: 0xffffff, emissive: 0xdfeaff, emissiveIntensity: 5, roughness: 0.2 }));
     this.tail = this.mat(new MeshStandardMaterial({ color: 0x3a0206, emissive: 0xff1420, emissiveIntensity: 1.4, roughness: 0.25 }));
     this.reverse = this.mat(new MeshStandardMaterial({ color: 0x9a9da3, emissive: 0xffffff, emissiveIntensity: 0, roughness: 0.3 }));
-    const lens = this.mat(new MeshPhysicalMaterial({ color: 0x0c0f14, roughness: 0.08, metalness: 0.4 }));
 
-    const kit = def.id in DESIGNS ? this.buildSedan(visual, glass, lens, options) : this.buildClassic(visual, glass, lens, options);
+    const kit = this.buildBody(visual, glass, options);
     this.buildSpoiler(kit, visual, options.shadows);
     this.buildWheels(kit, visual, options.shadows, options.interior);
     this.buildGlow(visual.neon, options.headlight, L, W);
@@ -193,15 +192,14 @@ export class VehicleModel {
     this.hood = kit.hood;
   }
 
-  /** The five sedans: one carved surface, see `sedan/`. */
-  private buildSedan(visual: VisualTuning, glass: Material, lens: Material, options: ModelOptions): Kit {
+  /** One carved surface with its openings filled, see `sedan/`. */
+  private buildBody(visual: VisualTuning, glass: Material, options: ModelOptions): Kit {
     const { dims } = this.def, body = sedanBody(this.def.id, dims, options.interior ? 'player' : 'rival'), { parts, d } = body, L = dims.length, W = dims.width / 2;
-    const paint = (this.paint = this.paintMaterial(visual.body, null)), copy = (g: BufferGeometry) => g.clone();
+    const paint = (this.paint = this.paintMaterial(visual.body)), copy = (g: BufferGeometry) => g.clone();
     const clear = this.mat(new MeshPhysicalMaterial({ color: 0xdfe8f2, roughness: 0.05, metalness: 0, transparent: true, opacity: 0.2, envMapIntensity: 1.8, depthWrite: false }));
     const ruby = this.mat(new MeshPhysicalMaterial({ color: 0x7a0a12, roughness: 0.08, transparent: true, opacity: 0.55, envMapIntensity: 1.4, depthWrite: false }));
-    void lens;
     this.add(this.chassis, copy(parts.paint), paint, options.shadows, true);
-    this.add(this.chassis, copy(body.mirrorShell), paint, false, true);
+    this.add(this.chassis, copy(body.painted), paint, false, true);
     this.add(this.chassis, copy(parts.glass), glass, false, true);
     this.add(this.chassis, copy(parts.cavity), cavityMat, false, true);
     this.add(this.chassis, copy(parts.lens), clear, false, true).renderOrder = 1;
@@ -216,13 +214,12 @@ export class VehicleModel {
     this.add(this.chassis, copy(parts.plate), this.mat(new MeshStandardMaterial({ color: 0xe8e6da, emissive: 0xb9c4c0, emissiveIntensity: 0.25, roughness: 0.5 })), false, true);
     const cowl = d.cabin.roof[1][0] * L, belt = body.surface.beltY(0), roofY = d.cabin.roof[3][1];
     const kit: Kit = {
-      paint, chinY: body.chinY, rearChinY: body.rearChinY, deckY: body.deckY, wingHeight: body.deckY + 0.12, axleZ: (f) => body.axleZ(f), patch: (a, q, l) => body.patch(a, q, l), lip: (...a) => body.lip(...a), spoiler: (k) => body.spoiler(k), tailZ: (x, y) => body.tailZ(x, y),
+      paint, chinY: body.chinY, rearChinY: body.rearChinY, axleZ: (f) => body.axleZ(f), lip: (...a) => body.lip(...a), spoiler: (k) => body.spoiler(k), tailZ: (x, y) => body.tailZ(x, y),
       eye: new Vector3(-W * 0.38, roofY - 0.21, d.windows.from * L + 0.62), hood: new Vector3(0, belt + 0.2, cowl - 0.05),
     };
-    const dark: BufferGeometry[] = [copy(parts.trim)];
-    this.buildFrontKit(kit, visual, dark);
+    this.add(this.chassis, copy(parts.trim), trim, false, true);
+    this.buildFrontKit(kit, visual);
     this.buildRearKit(kit, visual, options.shadows);
-    this.add(this.chassis, merge(dark), trim, false, true);
     if (options.interior) {
       const room = sedanInterior(body);
       this.add(this.chassis, room.dark, interiorMat, false);
@@ -233,120 +230,6 @@ export class VehicleModel {
       this.steeringWheel.rotation.x = -0.35;
       this.chassis.add(this.steeringWheel);
     }
-    return kit;
-  }
-
-  private buildClassic(visual: VisualTuning, glass: Material, lens: Material, options: ModelOptions): Kit {
-    const { def } = this, shape = SHAPES[def.id]!, { dims } = def, W = dims.width / 2, L = dims.length, b = new BodyBuilder(shape, dims);
-    const paint = (this.paint = this.paintMaterial(visual.body, b)), tailEnd = shape.body[shape.body.length - 1], cowl = shape.cabin.z[0] * L;
-    const kit: Kit = {
-      paint, chinY: shape.body[1][2] + 0.03, rearChinY: tailEnd[2] + 0.01, deckY: tailEnd[4], wingHeight: shape.wingHeight, axleZ: (f) => b.axleZ(f), patch: (a, q, l) => b.patch(a, q, l, 12, 3), lip: (...a) => b.lip(...a), tailZ: () => L / 2,
-      eye: new Vector3(-W * 0.36, shape.cabin.top - 0.2, lerp(shape.cabin.z[1], shape.cabin.z[2], 0.3) * L), hood: new Vector3(0, shape.cabin.base + 0.24, cowl - 0.12),
-    };
-    // Shell
-    this.add(this.chassis, b.shell, paint, options.shadows, true);
-    this.add(this.chassis, b.cabinPaint, paint, options.shadows, true);
-    this.add(this.chassis, b.cabinGlass, glass, false, true);
-
-    // Lights
-    const both = (q: Quad): Quad[] => [q, [-q[2], q[3], -q[0], q[1], -q[6], q[7], -q[4], q[5]]];
-    const inset = (q: Quad, k: number): Quad => {
-      const cx = (q[0] + q[2] + q[4] + q[6]) / 4, cy = (q[1] + q[3] + q[5] + q[7]) / 4;
-      return q.map((v, i) => (i % 2 ? cy + (v - cy) * k : cx + (v - cx) * k)) as Quad;
-    };
-    const lensParts: BufferGeometry[] = [], headParts: BufferGeometry[] = [], tailParts: BufferGeometry[] = [], darkParts: BufferGeometry[] = [], seams: BufferGeometry[] = [];
-    for (const h of shape.headlights.flatMap(both)) {
-      lensParts.push(b.patch('front', h, 0.006));
-      const cx = (h[0] + h[2] + h[4] + h[6]) / 4, cy = (h[1] + h[3] + h[5] + h[7]) / 4, tall = Math.abs(h[1] - h[7]);
-      const wide = Math.abs(h[2] - h[0]);
-      for (const k of [-0.24, 0.2]) headParts.push(b.disc('front', cx + k * wide, cy + k * (h[3] - h[1]) * 0.5, Math.min(tall, wide) * 0.3, 0.012));
-      const low = inset(h, 0.94);
-      headParts.push(b.patch('front', [lerp(low[6], low[0], 0.12), lerp(low[7], low[1], 0.12), lerp(low[4], low[2], 0.12), lerp(low[5], low[3], 0.12), low[4], low[5], low[6], low[7]], 0.013, 10, 1));
-    }
-    for (const g of shape.grille) darkParts.push(b.patch('front', g, 0.005, 14, 4));
-    for (const t of shape.tails.flatMap(both)) {
-      lensParts.push(b.patch('rear', t, 0.005));
-      tailParts.push(b.patch('rear', inset(t, 0.8), 0.01));
-    }
-    for (const [x, y, r] of shape.roundTails ?? []) {
-      for (const s of [-1, 1]) {
-        lensParts.push(b.disc('rear', x * s, y, r * 1.18, 0.006));
-        tailParts.push(b.disc('rear', x * s, y, r, 0.012, r * 0.45));
-      }
-    }
-    if (shape.tailBar) tailParts.push(b.patch('rear', shape.tailBar, 0.01, 20, 1));
-    const reverseParts = [-1, 1].map((s) => b.patch('rear', [s * 0.3 - 0.05, 0.5, s * 0.3 + 0.05, 0.5, s * 0.3 + 0.05, 0.465, s * 0.3 - 0.05, 0.465], 0.01, 3, 1));
-
-    // Shut lines, trim, handles
-    const [d0, d1] = shape.doors.map((d) => d * L), baseY = shape.cabin.base - 0.03, sill = shape.body[3][2] + 0.09;
-    for (const side of ['left', 'right'] as const) {
-      const curve = 0.03;
-      seams.push(b.line(side, [[d0, baseY], [d0 - curve * 0.4, lerp(baseY, sill, 0.5)], [d0 + curve, sill], [d1 - curve * 2, sill], [d1, lerp(baseY, sill, 0.55)], [d1 + curve, baseY]]));
-      darkParts.push(b.patch(side, [b.axleZ(true) + dims.wheelRadius * 1.25, sill - 0.045, b.axleZ(false) - dims.wheelRadius * 1.25, sill - 0.045, b.axleZ(false) - dims.wheelRadius * 1.2, sill - 0.1, b.axleZ(true) + dims.wheelRadius * 1.2, sill - 0.1], 0.012, 12, 1));
-      darkParts.push(b.patch(side, [d1 - 0.24, baseY - 0.1, d1 - 0.09, baseY - 0.1, d1 - 0.09, baseY - 0.125, d1 - 0.24, baseY - 0.125], 0.01, 3, 1));
-      if (shape.sideVent) {
-        const [z0, z1, y0, y1] = shape.sideVent;
-        darkParts.push(b.patch(side, [z0 * L, y1, z1 * L, y1 - 0.03, z1 * L - 0.02, y0, z0 * L + 0.06, y0 + 0.05], 0.005, 6, 5));
-      }
-    }
-    const nose = -L / 2, hw = W * 0.72;
-    seams.push(b.line('top', [[-hw, cowl - 0.02], [-hw * 1.04, lerp(cowl, nose, 0.5)], [-hw * 0.93, nose + 0.3], [0, nose + 0.24], [hw * 0.93, nose + 0.3], [hw * 1.04, lerp(cowl, nose, 0.5)], [hw, cowl - 0.02]]));
-    const deck = shape.cabin.z[3] * L;
-    if (L / 2 - deck > 0.3) seams.push(b.line('top', [[-hw, deck - 0.05], [-hw, L / 2 - 0.16], [hw, L / 2 - 0.16], [hw, deck - 0.05]]));
-    if (shape.stripes) {
-      const stripe = this.mat(new MeshStandardMaterial({ color: 0xf1efe8, roughness: 0.3 }));
-      const list: BufferGeometry[] = [];
-      for (const s of [-1, 1]) {
-        list.push(b.patch('top', [s * 0.2 - 0.11, nose + 0.12, s * 0.2 + 0.11, nose + 0.12, s * 0.2 + 0.11, cowl, s * 0.2 - 0.11, cowl], 0.004, 3, 24));
-        list.push(b.patch('top', [s * 0.2 - 0.11, deck, s * 0.2 + 0.11, deck, s * 0.2 + 0.11, L / 2 - 0.1, s * 0.2 - 0.11, L / 2 - 0.1], 0.004, 3, 10));
-      }
-      this.add(this.chassis, merge(list), stripe, false, true);
-    }
-    if (shape.scoop) {
-      const g = rounded(0.52, 0.17, 0.72).translate(0, shape.body[3][4] + 0.015, cowl - 0.62);
-      this.add(this.chassis, clean(g), paint, false, true);
-      darkParts.push(clean(place(new BoxGeometry(0.36, 0.055, 0.05), 0, shape.body[3][4] + 0.05, cowl - 0.955)));
-    } else if (def.id !== 'hachi') {
-      for (const s of [-1, 1]) darkParts.push(b.patch('top', [s * 0.36 - 0.1, lerp(cowl, nose, 0.42), s * 0.36 + 0.1, lerp(cowl, nose, 0.42), s * 0.36 + 0.08, lerp(cowl, nose, 0.3), s * 0.36 - 0.08, lerp(cowl, nose, 0.3)], 0.004, 4, 3));
-    }
-    this.add(this.chassis, merge(lensParts), lens, false, true);
-    this.add(this.chassis, merge(headParts), this.head, false, true);
-    this.add(this.chassis, merge(tailParts), this.tail, false, true);
-    this.add(this.chassis, merge(reverseParts), this.reverse, false, true);
-    this.add(this.chassis, merge(seams), seamMat, false, true);
-
-    // Mirrors
-    const mz = (shape.cabin.z[0] + 0.055) * L, my = shape.cabin.base + 0.09, mx = W * shape.cabin.baseWidth + 0.09;
-    const cap = rounded(0.2, 0.125, 0.11).translate(mx, my, mz), mirrorFace = place(new BoxGeometry(0.155, 0.088, 0.01), mx, my, mz + 0.05);
-    this.add(this.chassis, merge([cap, mirrorX(clean(cap))]), paint, false, true);
-    this.add(this.chassis, merge([mirrorFace, mirrorX(clean(mirrorFace))]), chrome, false, true);
-    const stalk = place(new BoxGeometry(0.12, 0.025, 0.05), mx - 0.1, my - 0.045, mz);
-    darkParts.push(stalk, mirrorX(clean(stalk)));
-
-    // Number plate
-    const plate = this.mat(new MeshStandardMaterial({ color: 0xe8e6da, emissive: 0xb9c4c0, emissiveIntensity: 0.25, roughness: 0.5 }));
-    this.add(this.chassis, b.patch('rear', [-0.17, 0.555, 0.17, 0.555, 0.17, 0.455, -0.17, 0.455], 0.012, 4, 2), plate, false, true);
-
-    // Underbody and wheel wells
-    const floorY = shape.body[3][2] + 0.03;
-    this.add(this.chassis, place(new BoxGeometry(W * 1.7, 0.05, L * 0.86), 0, floorY, 0), trim, false);
-    const wells: BufferGeometry[] = [], skin = b.shell.getAttribute('position');
-    /** Underside of the wing above a point: a low bonnet leaves less room than a full circle. */
-    const roofOver = (x: number, z: number) => { let y = 0, best = 1; for (let i = 0; i < skin.count; i++) { if (skin.getY(i) < dims.wheelRadius) continue; const d = Math.hypot(skin.getX(i) - x, skin.getZ(i) - z); if (d < best - 0.01 || (d < best + 0.01 && skin.getY(i) > y)) { best = Math.min(best, d); y = skin.getY(i); } } return y - 0.05; };
-    for (const front of [true, false]) {
-      for (const s of [-1, 1]) {
-        const r = dims.wheelRadius * 1.1, z = b.axleZ(front);
-        wells.push(place(new CylinderGeometry(r, r, 0.42, 24, 1, true), s * (W - 0.245), dims.wheelRadius + 0.02, z, 0, 0, Math.PI / 2));
-        wells.push(place(new CylinderGeometry(r, r, 0.01, 24), s * (W - 0.45), dims.wheelRadius + 0.02, z, 0, 0, Math.PI / 2));
-      }
-    }
-    for (const w of wells) { const q = w.getAttribute('position'); for (let i = 0; i < q.count; i++) if (q.getY(i) > dims.wheelRadius) q.setY(i, Math.max(dims.wheelRadius, Math.min(q.getY(i), roofOver(q.getX(i), q.getZ(i))))); }
-    this.add(this.chassis, merge(wells), wellMat, false);
-
-    this.buildFrontKit(kit, visual, darkParts);
-    this.buildRearKit(kit, visual, options.shadows);
-    this.add(this.chassis, merge(darkParts), trim, false, true);
-    if (options.interior) this.buildInterior(shape.cabin, L, W);
     return kit;
   }
 
@@ -376,24 +259,17 @@ export class VehicleModel {
 
   /** A few thousand triangles with the same silhouette, paint and lamps. */
   private buildSimple(kit: Kit, shadows: boolean): void {
-    const { dims } = this.def, W = dims.width / 2, wheels: BufferGeometry[] = [], rims: BufferGeometry[] = [], dark: BufferGeometry[] = [], all = [...this.detail];
-    let paint: BufferGeometry[], head: BufferGeometry[], tail: BufferGeometry[];
-    if (this.def.id in DESIGNS) {
-      const { parts } = sedanBody(this.def.id, dims, 'far');
-      paint = [parts.paint]; head = [parts.head]; tail = [parts.tail]; dark.push(parts.glass, parts.trim, parts.gloss, parts.cavity);
-    } else {
-      const of = (m: Material) => all.filter((x) => x.material === m && x.parent === this.chassis).map((x) => x.geometry);
-      paint = of(this.paint); head = of(this.head); tail = of(this.tail);
-      dark.push(...all.filter((x) => x.parent === this.chassis && (x.material as MeshPhysicalMaterial).transparent).map((x) => x.geometry));
-    }
+    const { dims } = this.def, W = dims.width / 2, wheels: BufferGeometry[] = [], rims: BufferGeometry[] = [], dark: BufferGeometry[] = [];
+    const { parts, painted } = sedanBody(this.def.id, dims, 'far');
+    dark.push(parts.glass, parts.trim, parts.gloss, parts.cavity);
     for (const front of [true, false]) for (const s of [-1, 1]) {
       const at = (r: number, w: number, out: number) => place(new CylinderGeometry(r, r, w, 18), s * (W - dims.wheelWidth / 2 - 0.012 + out), dims.wheelRadius - this.chassis.position.y, kit.axleZ(front), 0, 0, Math.PI / 2);
       wheels.push(at(dims.wheelRadius, dims.wheelWidth * 0.94, 0)); rims.push(at(dims.wheelRadius * 0.66, dims.wheelWidth, 0));
     }
     const from = this.detail.length;
-    this.add(this.chassis, merge(paint), this.paint, shadows);
+    this.add(this.chassis, merge([parts.paint, painted]), this.paint, shadows);
     this.add(this.chassis, merge([...dark, ...wheels]), simpleDark, false); this.add(this.chassis, merge(rims), simpleRim, false);
-    this.add(this.chassis, merge(head), this.head, false); this.add(this.chassis, merge(tail), this.tail, false);
+    this.add(this.chassis, parts.head.clone(), this.head, false); this.add(this.chassis, parts.tail.clone(), this.tail, false);
     this.simple.push(...this.detail.splice(from).filter((m) => { if (m.material !== this.ink) return true; m.removeFromParent(); return false; }));
   }
 
@@ -426,32 +302,20 @@ export class VehicleModel {
     return mesh;
   }
 
-  private paintMaterial(color: string, b: BodyBuilder | null): MeshPhysicalMaterial {
-    const { dims } = this.def, m = this.mat(new MeshPhysicalMaterial({
-      color, metalness: 0.22, roughness: 0.42, clearcoat: 1, clearcoatRoughness: 0.09, envMapIntensity: 1.35, side: DoubleSide,
+  private paintMaterial(color: string): MeshPhysicalMaterial {
+    const m = this.mat(new MeshPhysicalMaterial({
+      color, metalness: 0.22, roughness: this.wet ? 0.34 : 0.42, clearcoat: 1, clearcoatRoughness: this.wet ? 0.045 : 0.09, envMapIntensity: this.wet ? 1.6 : 1.35, side: DoubleSide,
     }));
-    // The sedans have their openings cut into the mesh; the older bodies are opened here.
-    const arch = { value: b ? new Vector3(b.axleZ(true), b.axleZ(false), dims.wheelRadius * 1.11) : new Vector3() };
-    const extra = { value: new Vector3(dims.wheelRadius + 0.02, dims.width / 2 - 0.46, 0) };
-    const L = dims.length, cabin = b?.shape.cabin;
-    const room = { value: !cabin ? new Vector4() : new Vector4((dims.width / 2) * cabin.baseWidth * 0.84, cabin.z[0] * L + 0.24, (cabin.z[2] * 0.45 + cabin.z[3] * 0.55) * L, cabin.base - 0.22) };
     m.onBeforeCompile = (s) => {
-      Object.assign(s.uniforms, { uArch: arch, uArch2: extra, uRoom: room }, sketchUniforms());
+      Object.assign(s.uniforms, sketchUniforms());
       s.vertexShader = s.vertexShader.replace('#include <common>', '#include <common>\nattribute float dent;\nvarying vec3 vObj;\nvarying vec3 vObjN;\nvarying vec3 vWorldN;\nvarying vec3 vWorldV;\nvarying float vDent;')
         .replace('#include <begin_vertex>', '#include <begin_vertex>\nvObj = position;\nvObjN = normal;\nvDent = dent;')
         .replace('#include <fog_vertex>', '#include <fog_vertex>\nvWorldN = mat3(modelMatrix) * objectNormal;\nvWorldV = (modelMatrix * vec4(transformed, 1.)).xyz - cameraPosition;');
       s.fragmentShader = s.fragmentShader.replace('#include <common>', `#include <common>
-        uniform vec3 uArch; uniform vec3 uArch2;  varying vec3 vObj; varying float vDent; uniform vec4 uRoom; varying vec3 vObjN, vWorldN, vWorldV;
+        varying vec3 vObj; varying float vDent; varying vec3 vObjN, vWorldN, vWorldV;
         ${SKETCH_GLSL}
         float h31(vec3 p){ p = fract(p * vec3(.1031,.1030,.0973)); p += dot(p, p.yzx + 33.33); return fract((p.x+p.y)*p.z); }
         float scratch(vec3 p){ vec3 q = vec3(p.x*9., p.y*70. + p.z*14., p.z*5.); return step(.72, h31(floor(q))) ; }`)
-        .replace('#include <clipping_planes_fragment>', `#include <clipping_planes_fragment>
-        if (abs(vObj.x) > uArch2.y && vObj.y < 0.95 && vObjN.y < .55) {
-          vec2 a = vec2(vObj.z - uArch.x, vObj.y - uArch2.x), c = vec2(vObj.z - uArch.y, vObj.y - uArch2.x);
-          if (min(dot(a,a), dot(c,c)) < uArch.z * uArch.z) discard;
-        }
-        // Open the shell under the greenhouse so there is a real interior.
-        if (abs(vObj.x) < uRoom.x && vObj.z > uRoom.y && vObj.z < uRoom.z && vObj.y > uRoom.w && vObj.y < uRoom.w + .36) discard;`)
         .replace('#include <color_fragment>', `#include <color_fragment>
         float worn = clamp(vDent * 1.3, 0., 1.) * scratch(vObj);
         diffuseColor.rgb = mix(diffuseColor.rgb, vec3(.19,.185,.18), worn * .85);
@@ -478,9 +342,9 @@ export class VehicleModel {
     return m;
   }
 
-  private buildFrontKit(b: Kit, v: VisualTuning, dark: BufferGeometry[]): void {
+  private buildFrontKit(b: Kit, v: VisualTuning): void {
     const W = this.def.dims.width / 2, y = b.chinY, kit = new Group();
-    if (v.frontBumper === 0) { if (!b.spoiler) dark.push(b.lip('front', y + 0.01, W * 0.8, 0.012, 0.03)); return; }
+    if (v.frontBumper === 0) return;
     const list = [b.lip('front', y - 0.015, W * 0.88, v.frontBumper === 1 ? 0.05 : 0.105, v.frontBumper === 1 ? 0.045 : 0.022)];
     if (v.frontBumper === 2) {
       for (const s of [-1, 1]) {
@@ -495,7 +359,7 @@ export class VehicleModel {
 
   private buildRearKit(b: Kit, v: VisualTuning, shadows: boolean): void {
     const { width, length: L } = this.def.dims, W = width / 2, y = b.rearChinY, kit = new Group(), { paint } = b;
-    const dark: BufferGeometry[] = b.spoiler ? [] : [b.patch('rear', [-W * 0.62, y + 0.13, W * 0.62, y + 0.13, W * 0.55, y + 0.015, -W * 0.55, y + 0.015], 0.008)];
+    const dark: BufferGeometry[] = [];
     if (v.rearBumper === 1) this.add(kit, b.lip('rear', y + 0.02, W * 0.84, 0.05, 0.07), paint, shadows, true);
     if (v.rearBumper === 2) {
       dark.push(b.lip('rear', y - 0.02, W * 0.74, 0.12, 0.02, 0.3));
@@ -504,7 +368,7 @@ export class VehicleModel {
     const tips: [number, number][] = ([[[0.52, 0.045]], [[-0.52, 0.045], [0.52, 0.045]], [[-0.6, 0.038], [-0.48, 0.038], [0.48, 0.038], [0.6, 0.038]], [[0.5, 0.075]]] as [number, number][][])[v.exhaust];
     const pipes: BufferGeometry[] = [], inner: BufferGeometry[] = [];
     for (const [fx, r] of tips) {
-      const x = fx * W, py = y + 0.055 + (v.exhaust === 3 ? 0.015 : 0), z = b.tailZ(x, py + 0.05) - (b.spoiler ? 0.05 : 0.02);
+      const x = fx * W, py = y + 0.055 + (v.exhaust === 3 ? 0.015 : 0), z = b.tailZ(x, py + 0.05) - 0.05;
       pipes.push(place(new CylinderGeometry(r, r * 0.94, 0.2, 22, 1, true), x, py, z, Math.PI / 2));
       pipes.push(place(new TorusGeometry(r * 0.96, r * 0.1, 8, 24), x, py, z + 0.1));
       inner.push(place(new CylinderGeometry(r * 0.9, r * 0.9, 0.01, 18), x, py, z + 0.05, Math.PI / 2));
@@ -530,45 +394,11 @@ export class VehicleModel {
 
   private buildSpoiler(b: Kit, v: VisualTuning, shadows: boolean): void {
     if (v.spoiler === 0) return;
-    const { length: L, width } = this.def.dims, W = width / 2, { deckY: deck, wingHeight: height, paint } = b, kit = new Group();
-    const dark: BufferGeometry[] = [], own = b.spoiler?.(v.spoiler);
-    if (own) {
-      this.add(kit, own.paint, paint, shadows, true);
-      if (own.dark) this.add(kit, own.dark, trim, shadows, true);
-    } else if (v.spoiler === 1) {
-      this.add(kit, place(wing(W * 1.72, 0.24, 0.05, -0.07), 0, deck + 0.012, L / 2 - 0.13, 0.12), paint, shadows, true);
-    } else {
-      const high = v.spoiler === 3, y = high ? Math.max(height + 0.32, deck + 0.4) : deck + 0.17, z = L / 2 - (high ? 0.1 : 0.2), span = W * (high ? 1.92 : 1.62);
-      this.add(kit, place(wing(span, high ? 0.32 : 0.24, 0.035, high ? 0 : -0.05), 0, y, z, 0.1), paint, shadows, true);
-      for (const s of [-1, 1]) {
-        dark.push(place(new BoxGeometry(0.018, y - deck + 0.06, high ? 0.13 : 0.1), s * span * (high ? 0.27 : 0.4), (y + deck) / 2 - 0.02, z + 0.01, 0.08));
-        if (high) dark.push(place(new BoxGeometry(0.012, 0.2, 0.38), (s * span) / 2, y + 0.01, z));
-      }
-      this.add(kit, merge(dark), trim, shadows, true);
-    }
+    const kit = new Group(), own = b.spoiler(v.spoiler);
+    this.add(kit, own.paint, b.paint, shadows, true);
+    if (own.dark) this.add(kit, own.dark, trim, shadows, true);
     this.chassis.add(kit);
     this.loose.push({ obj: kit, zone: 'rear', seed: 3 });
-  }
-
-  private buildInterior(cabin: { z: number[]; base: number; top: number }, L: number, W: number): void {
-    const z = cabin.z[0] * L, list: BufferGeometry[] = [];
-    list.push(place(new BoxGeometry(W * 1.52, 0.16, 0.42), 0, cabin.base - 0.05, z + 0.42));
-    list.push(clean(place(rounded(0.42, 0.13, 0.3), -W * 0.36, cabin.base + 0.05, z + 0.44)));
-    list.push(place(new BoxGeometry(W * 1.6, 0.03, (cabin.z[3] - cabin.z[0]) * L * 0.8), 0, cabin.base - 0.42, ((cabin.z[0] + cabin.z[3]) / 2) * L));
-    list.push(place(new BoxGeometry(0.22, 0.3, 0.8), 0, cabin.base - 0.3, z + 0.85));
-    for (const s of [-1, 1]) {
-      const sz = lerp(cabin.z[1], cabin.z[2], 0.62) * L;
-      list.push(clean(place(rounded(0.5, 0.75, 0.16), s * W * 0.36, cabin.base - 0.04, sz, 0.2)));
-      list.push(clean(place(rounded(0.26, 0.2, 0.1), s * W * 0.36, cabin.base + 0.3, sz + 0.08)));
-    }
-    this.add(this.chassis, merge(list), interiorMat, false);
-    const dash = this.mat(new MeshBasicMaterial({ color: new Color(0xff9a3c).multiplyScalar(1.6) }));
-    const gauges = [-0.09, 0, 0.09].map((x, i) => place(new TorusGeometry(i === 1 ? 0.045 : 0.032, 0.0028, 6, 24, Math.PI * 1.5), -W * 0.36 + x, cabin.base + 0.085, z + 0.585, -0.25, 0, -Math.PI / 4));
-    this.add(this.chassis, merge(gauges), dash, false);
-    this.add(this.steeringWheel, steeringWheelGeometry(), trim, false);
-    this.steeringWheel.position.set(-W * 0.36, cabin.base - 0.03, z + 0.74);
-    this.steeringWheel.rotation.x = -0.35;
-    this.chassis.add(this.steeringWheel);
   }
 
   /** Contact shadow, underglow and cheap light pools; these are what sell the car at night on low settings. */
@@ -632,6 +462,8 @@ export class VehicleModel {
     if (this.beam) this.beam.visible = on;
   }
 
+  /** Turn the wheels as if the car had moved this far, m. */
+  roll(distance: number): void { for (const w of this.wheels) w.spin.rotation.x = distance / this.def.dims.wheelRadius; }
   pulseNeon(t: number): void {
     if (this.neonMat) this.neonMat.uniforms.uPower.value = 0.85 + Math.sin(t * 2.2) * 0.15;
   }

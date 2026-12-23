@@ -9,6 +9,9 @@ import { TRACKS } from '../data/tracks';
 import type { QualityProfile } from '../data/quality';
 import type { SurfaceUniforms } from '../track/materials';
 
+/** Drops kept ready for the densest setting. */
+const MOST_RAIN = 2640;
+
 interface Mood { zenith: string; horizon: string; fog: string; density: number; moon: string; moonPower: number; hemi: [string, string, number]; env: number; damp: number;
   /** How strongly an hour colours this place, 1 by default. */
   hourPull?: number }
@@ -49,9 +52,10 @@ export class WeatherSystem {
     uStars: { value: 1 }, uMoonOn: { value: 1 }, uGlow: { value: new Color() }, uFrom: { value: new Vector3() },
   };
   private rain: Mesh | null = null;
-  private readonly rainUniforms = { uTime: { value: 0 }, uCam: { value: new Vector3() }, uVel: { value: new Vector3() }, uShelter: { value: 0 } };
+  private splashes: Mesh | null = null;
+  private readonly rainUniforms = { uTime: { value: 0 }, uCam: { value: new Vector3() }, uVel: { value: new Vector3() }, uShelter: { value: 0 }, uCar: { value: new Vector3() }, uAhead: { value: new Vector3(0, 0, -1) }, uUp: { value: new Vector3(0, 1, 0) }, uTone: { value: new Color() } };
 
-  constructor(private readonly scene: Scene, private readonly track: TrackId, readonly weather: WeatherId, private readonly q: QualityProfile) {
+  constructor(private readonly scene: Scene, private readonly track: TrackId, readonly weather: WeatherId, private q: QualityProfile) {
     scene.fog = this.fog;
     scene.background = this.fog.color;
     this.sky = new Mesh(new SphereGeometry(1, 40, 20), new ShaderMaterial({
@@ -96,7 +100,7 @@ export class WeatherSystem {
 
   /** Change the sky, light, fog and wet road at once. Races run at the track's own hour; photo mode borrows the others. */
   setLook(weather: WeatherId, time: TimeId): void {
-    const m = MOODS[this.track], hour = HOURS[time], t = time === (TRACKS[this.track].hour ?? 'midnight') && m.hourPull !== undefined ? { ...hour, pull: hour.pull * m.hourPull, glowPower: hour.glowPower * m.hourPull } : hour, fogScale = weather === 'fog' ? 6.5 : weather === 'rain' ? 1.9 : 1;
+    const m = MOODS[this.track], hour = HOURS[time], t = time === (TRACKS[this.track].hour ?? 'midnight') && m.hourPull !== undefined ? { ...hour, pull: hour.pull * m.hourPull, glowPower: hour.glowPower * m.hourPull } : hour, fogScale = weather === 'fog' ? 6.5 : weather === 'rain' ? 1.55 : 1;
     const cover = weather === 'clear' ? 0 : weather === 'rain' ? 0.85 : 0.95, u = this.skyUniforms, toward = (c: Color, to: string) => c.lerp(new Color(to), t.pull);
     const fog = toward(this.fog.color.set(m.fog), t.fog);
     if (weather === 'fog') fog.lerp(new Color('#4a5574'), 0.5 * (1 - t.pull * 0.6));
@@ -118,8 +122,10 @@ export class WeatherSystem {
     // Behind cloud the low sun only tints the sky.
     this.sun.intensity = Math.max(m.moonPower * (weather === 'clear' ? 1 : 0.55), t.sunPower * (weather === 'clear' ? 1 : 0.12));
     this.sun.position.copy(this.sun.target.position).add(this.sunOffset);
-    if (weather === 'rain' && !this.rain) this.buildRain(this.q.rain);
-    if (this.rain) this.rain.visible = weather === 'rain';
+    if (weather === 'rain' && !this.rain) this.buildRain();
+    for (const m of [this.rain, this.splashes]) if (m) m.visible = weather === 'rain';
+    // Rain takes its colour from the sky it falls out of.
+    this.rainUniforms.uTone.value.copy(this.hemi.color).lerp(fog, 0.35).multiplyScalar(0.55);
   }
 
   /** Rain around a camera that moves while time stands still. */
@@ -129,44 +135,81 @@ export class WeatherSystem {
     this.rainUniforms.uShelter.value = sheltered ? 1 : 0;
   }
 
-  private buildRain(count: number): void {
-    const g = new InstancedBufferGeometry(), quad = new PlaneGeometry(1, 1), random = rng(3);
-    g.index = quad.index;
-    g.setAttribute('position', quad.getAttribute('position'));
-    const seeds = new Float32Array(count * 4);
-    for (let i = 0; i < seeds.length; i++) seeds[i] = random();
-    g.setAttribute('seed', new InstancedBufferAttribute(seeds, 4));
-    g.instanceCount = count;
-    this.rain = new Mesh(g, new ShaderMaterial({
+  private buildRain(): void {
+    const quad = new PlaneGeometry(1, 1), random = rng(3);
+    const sheet = (count: number, material: ShaderMaterial) => {
+      const g = new InstancedBufferGeometry(), seeds = new Float32Array(count * 4);
+      for (let i = 0; i < seeds.length; i++) seeds[i] = random();
+      g.index = quad.index;
+      g.setAttribute('position', quad.getAttribute('position'));
+      g.setAttribute('seed', new InstancedBufferAttribute(seeds, 4));
+      const m = new Mesh(g, material);
+      m.frustumCulled = false;
+      m.layers.set(1);
+      this.group.add(m);
+      return m;
+    };
+    // Rain is mostly seen where light catches it: dim streaks in the dark, a little brighter in the headlights.
+    this.rain = sheet(MOST_RAIN, new ShaderMaterial({
       transparent: true, depthWrite: false, blending: NormalBlending, side: DoubleSide, uniforms: this.rainUniforms,
       vertexShader: /* glsl */ `
-        attribute vec4 seed; uniform float uTime; uniform vec3 uCam, uVel; varying float vA;
+        attribute vec4 seed; uniform float uTime; uniform vec3 uCam, uVel, uCar, uAhead; varying float vA; varying float vLit; varying float vX;
         void main(){
-          vec3 box = vec3(34., 18., 34.), fall = vec3(1.4, -19. - seed.w * 6., .6);
+          vec3 box = vec3(30., 15., 30.), fall = vec3(1.2, -13. - seed.w * 5., .5);
           vec3 p = mod(seed.xyz * box + fall * uTime - uCam, box) - box * .5 + uCam;
           // Streak along the drop's motion as seen from the moving camera.
-          vec3 rel = fall - uVel; vec3 dir = normalize(rel); vec3 view = normalize(p - uCam);
+          vec3 rel = fall - uVel * .55; vec3 dir = normalize(rel); vec3 view = normalize(p - uCam);
           vec3 side = normalize(cross(dir, view));
-          float len = clamp(length(rel) * .017, .3, 1.25);
-          vec3 w = p + side * position.x * .014 + dir * position.y * len;
-          float d = length(p - uCam);
-          vA = smoothstep(1., 3., d) * smoothstep(17., 9., d);
+          float d = length(p - uCam), len = clamp(length(rel) * .015, .16, .62) * (.6 + .7 * seed.w);
+          // Never thinner than a pixel, or it crawls; fade it instead.
+          float width = max(.007, d * .0012);
+          vec3 w = p + side * position.x * width + dir * position.y * len;
+          vX = position.y;
+          vA = smoothstep(1.4, 4., d) * smoothstep(15., 7., d) * (.5 + .5 * seed.w) * (.007 / width);
+          vec3 out1 = p - uCar; float ahead = dot(out1, uAhead);
+          vLit = smoothstep(.8, .96, ahead / max(length(out1), .1)) * smoothstep(22., 4., ahead);
           gl_Position = projectionMatrix * viewMatrix * vec4(w, 1.);
         }`,
-      fragmentShader: 'varying float vA; uniform float uShelter; void main(){ gl_FragColor = vec4(.62, .7, .86, .42 * vA * (1. - uShelter)); }',
+      fragmentShader: 'varying float vA, vLit, vX; uniform float uShelter; uniform vec3 uTone; void main(){ float ends = smoothstep(.5, .1, abs(vX)); gl_FragColor = vec4(uTone * (1.35 + vLit * 2.2), (.62 + .2 * vLit) * ends * vA * (1. - uShelter)); }',
     }));
-    this.rain.frustumCulled = false;
-    this.rain.layers.set(1);
-    this.group.add(this.rain);
+    // Drops landing: small rings that open and vanish on the road around the camera.
+    this.splashes = sheet(MOST_RAIN / 4, new ShaderMaterial({
+      transparent: true, depthWrite: false, side: DoubleSide, uniforms: this.rainUniforms, polygonOffset: true, polygonOffsetFactor: -2,
+      vertexShader: /* glsl */ `
+        attribute vec4 seed; uniform float uTime; uniform vec3 uCam, uCar, uUp; varying vec2 vU; varying float vT; varying float vA;
+        void main(){
+          float clock = uTime * (2.2 + seed.w) + seed.y * 7., life = fract(clock), turn = floor(clock);
+          vec2 at = fract(seed.xz + turn * vec2(.7548, .5698)) * 26.;
+          vec2 p = mod(at - uCam.xz, 26.) - 13. + uCam.xz;
+          float y = uCar.y - (dot(p - uCar.xz, uUp.xz)) / uUp.y + .02, d = distance(p, uCam.xz);
+          vU = position.xy * 2.; vT = life; vA = smoothstep(13., 6., d);
+          float size = (.02 + .07 * sqrt(life)) * (.7 + .6 * seed.w);
+          gl_Position = projectionMatrix * viewMatrix * vec4(p.x + position.x * size * 2., y, p.y + position.y * size * 2., 1.);
+        }`,
+      fragmentShader: 'varying vec2 vU; varying float vT, vA; uniform float uShelter; uniform vec3 uTone; void main(){ float r = length(vU), ring = smoothstep(.22, .0, abs(r - .74)); gl_FragColor = vec4(uTone * 1.5, ring * (1. - vT) * (1. - vT) * .5 * vA * (1. - uShelter)); }',
+    }));
+    this.splashes.renderOrder = 2;
+    this.follow(this.q);
   }
 
-  update(dt: number, focus: Vector3, camera: Vector3, velocity: Vector3, sheltered: boolean): void {
+  /** Amount of rain for a quality level; nothing is rebuilt. */
+  follow(q: QualityProfile): void {
+    this.q = q;
+    if (this.rain) (this.rain.geometry as InstancedBufferGeometry).instanceCount = Math.min(MOST_RAIN, q.rain);
+    if (this.splashes) { (this.splashes.geometry as InstancedBufferGeometry).instanceCount = Math.floor(Math.min(MOST_RAIN, q.rain) / 4); }
+  }
+
+  /** @param car the car in the picture: rain lights up in front of it and lands on the road under it */
+  update(dt: number, car: Vector3, ahead: Vector3, ground: Vector3, up: Vector3, camera: Vector3, velocity: Vector3, sheltered: boolean): void {
     this.live.uTime.value += dt;
-    this.sun.position.copy(focus).add(this.sunOffset);
-    this.sun.target.position.copy(focus);
+    this.sun.position.copy(car).add(this.sunOffset);
+    this.sun.target.position.copy(car);
     const u = this.rainUniforms;
     u.uTime.value += dt;
     u.uCam.value.copy(camera);
+    u.uCar.value.copy(car).setY(ground.y);
+    u.uAhead.value.copy(ahead);
+    u.uUp.value.copy(up);
     u.uVel.value.lerp(velocity, Math.min(1, dt * 8));
     u.uShelter.value += ((sheltered ? 1 : 0) - u.uShelter.value) * Math.min(1, dt * 9);
   }

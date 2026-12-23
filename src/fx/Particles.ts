@@ -11,6 +11,7 @@ export class ParticlePool {
   private readonly vel: Float32Array;
   private readonly age: Float32Array;
   private readonly scale: Float32Array;
+  private readonly sent: BufferAttribute[];
   private next = 0;
   private readonly uniforms: { map: { value: CanvasTexture }; uHeight: { value: number } };
 
@@ -25,6 +26,7 @@ export class ParticlePool {
     for (const [name, arr, n] of [['position', this.pos, 3], ['look', this.look, 3], ['tint', this.tint, 3]] as const) {
       g.setAttribute(name, new BufferAttribute(arr, n).setUsage(DynamicDrawUsage));
     }
+    this.sent = Object.values(g.attributes) as BufferAttribute[];
     this.uniforms = { map: { value: sprite }, uHeight: { value: 720 } };
     this.points = new Points(g, new ShaderMaterial({
       transparent: true, depthWrite: false, blending: style.additive ? AdditiveBlending : NormalBlending, uniforms: this.uniforms,
@@ -43,9 +45,10 @@ export class ParticlePool {
   emit(p: Vector3, vx: number, vy: number, vz: number, color: Color, scale = 1): void {
     const i = this.next, k = i * 3;
     this.next = (i + 1) % this.count;
-    this.pos.set([p.x, p.y, p.z], k);
-    this.vel.set([vx, vy, vz], k);
-    this.tint.set([color.r, color.g, color.b], k);
+    const { pos, vel, tint } = this;
+    pos[k] = p.x; pos[k + 1] = p.y; pos[k + 2] = p.z;
+    vel[k] = vx; vel[k + 1] = vy; vel[k + 2] = vz;
+    tint[k] = color.r; tint[k + 1] = color.g; tint[k + 2] = color.b;
     this.age[i] = 0;
     this.scale[i] = scale;
     this.look[k + 2] = this.style.additive ? 0 : Math.random() * 6.28;
@@ -69,7 +72,7 @@ export class ParticlePool {
     }
     // Nothing in the air, nothing to send.
     this.points.visible = live > 0;
-    if (live) for (const n of ['position', 'look', 'tint']) this.points.geometry.getAttribute(n).needsUpdate = true;
+    if (live) for (const a of this.sent) a.needsUpdate = true;
   }
 
   clear(): void { this.age.fill(9); }

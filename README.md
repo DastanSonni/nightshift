@@ -47,7 +47,7 @@ Open the address Vite prints, usually http://localhost:5173.
 
 Phones and tablets get on-screen buttons.
 
-**To drift:** turn in, tap the handbrake, stay on the gas and steer to hold the angle. Points stay at risk until the car runs straight. Swing into the next slide to raise the multiplier.
+**To drift:** hold the handbrake and steer in, on the gas. More lock gives more angle; let go to grip again. Handbrake without gas spins the car round. Points stay at risk until the car runs straight. Swing into the next slide to raise the multiplier.
 
 ## What is in it
 
@@ -62,7 +62,9 @@ Phones and tablets get on-screen buttons.
 - **Challenges:** nine of them, from clean races to near misses, each with bronze, silver and gold.
 - **Photo mode:** open it from the pause menu. Free camera, lens and tilt, three times of night, any weather, light and colour settings, and saving to PNG.
 - **Garage:** paint, rims, body kit, exhaust, ride height, tint, underglow, and seven performance parts with three stages each. Every upgrade shows what it adds, and any car can be compared with yours before you buy it.
-- **Quality:** Low to Ultra. The game steps down by itself if the frame rate drops.
+- **Quality:** Low to Ultra, plus separate settings for shadows, bloom, reflections, rain, particles, anti-aliasing and resolution. If the frame rate drops, the game lowers sharpness first and the preset second.
+- **Music:** eight original songs in six styles, with a player in the menu, the settings and the pause screen. `M` skips to the next one on the road.
+- **Controls:** every key can be changed; gamepad with vibration.
 
 Progress is saved in the browser's local storage.
 

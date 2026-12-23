@@ -2,6 +2,7 @@ import { CanvasTexture, Group, InstancedMesh, Light, Matrix4, MeshBasicMaterial,
 import type { Material, MeshStandardMaterial } from 'three';
 import type { EnvironmentId, SceneManager } from '../core/SceneManager';
 import type { TrackId, WeatherId } from '../core/types';
+import type { QualityProfile } from '../data/quality';
 import { TRACKS } from '../data/tracks';
 import { WeatherSystem } from '../fx/WeatherSystem';
 import type { SolidBox } from '../vehicle/PhysicsWorld';
@@ -47,8 +48,15 @@ export class LoadedTrack {
     this.scene.add(this.builder.group, this.scenery.group);
     // Nothing static moves: skip the per-frame matrix work.
     this.scene.updateMatrixWorld(true);
+    this.follow(q);
     for (const g of [this.scenery.group, this.builder.raceOnly] as Group[]) g.traverse((o) => { o.matrixAutoUpdate = false; });
     if (def.flat) this.scenery.group.traverse((o) => { if (o instanceof InstancedMesh && !(o.material instanceof MeshBasicMaterial)) this.listProp(o); });
+  }
+
+  /** Take over what a change of settings can alter without rebuilding the track. */
+  follow(q: QualityProfile): void {
+    this.weather.follow(q);
+    this.scenery.group.traverse((o) => { if (o.userData.ambient) o.visible = q.ambient; });
   }
 
   update(time: number, playerS: number): void {

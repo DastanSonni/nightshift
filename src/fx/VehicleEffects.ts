@@ -12,7 +12,7 @@ export class VehicleEffects {
   private readonly marks = new SkidMarks();
   private readonly v = new Vector3();
   private readonly smokeColor = new Color(0x8b8d96);
-  private readonly spray = new Color(0x59637a);
+  private readonly spray = new Color(0x4b566b);
   private readonly dust = new Color(0x4d4438);
   private readonly spark = new Color(0xffb14a).multiplyScalar(4);
   private readonly debt = new Map<number, number>();
@@ -32,7 +32,9 @@ export class VehicleEffects {
         if (!w.grounded || far) { this.marks.lift(key); return; }
         this.marks.lay(key, w.contact, w.normal, car.def.dims.wheelWidth * 0.85, physics.mods.offroad ? 0 : w.slide * (this.raining ? 0.45 : 1));
         const wetSpray = this.raining && speed > 14 ? clamp01(speed / 55) * 0.55 : 0, offroad = physics.mods.offroad && speed > 5;
-        const rate = (w.slide > 0.25 ? w.slide * (this.raining ? 12 : 30) * (i > 1 ? 1 : 0.35) : 0) + wetSpray * (i > 1 ? 20 : 0) + (offroad ? 16 : 0);
+        // Smoke comes from rubber dragged across the road: how far past its grip the tyre is, how hard it is pressed and how fast it moves.
+        const press = clamp01(w.load / (car.spec.mass * 4)), drag = physics.driftAmount > 0.2 ? clamp01((speed * Math.sin(Math.min(Math.abs(physics.slipAngle), 1.5))) / 9) : clamp01(speed / 14) * 0.6;
+        const rate = (w.slide > 0.25 ? w.slide * press * (0.25 + 0.75 * drag) * (this.raining ? 20 : 42) * (i > 1 ? 1 : 0.35) : 0) + wetSpray * (i > 1 ? 20 : 0) + (offroad ? 16 : 0);
         let owed = (this.debt.get(key) ?? 0) + rate * dt;
         const color = offroad ? this.dust : w.slide > 0.35 && !this.raining ? this.smokeColor : this.spray;
         while (owed >= 1) {

@@ -2,7 +2,7 @@ import type { AudioManager } from '../audio/AudioManager';
 import { h } from './dom';
 import { HeldKeys } from './HeldKeys';
 
-export interface Screen { el: HTMLElement; /** Escape or gamepad B. */ back?: () => void; dispose?: () => void; /** Shortcuts by key code. */ keys?: Record<string, () => void>; /** Any gamepad input. */ wake?: () => void }
+export interface Screen { el: HTMLElement; /** Escape or gamepad B. */ back?: () => void; dispose?: () => void; /** Shortcuts by key code. */ keys?: Record<string, () => void>; /** Any gamepad input. */ wake?: () => void; /** The music player moved on. */ song?: () => void }
 
 const ARROWS: Record<string, 'up' | 'down' | 'left' | 'right' | undefined> = { ArrowUp: 'up', ArrowDown: 'down', ArrowLeft: 'left', ArrowRight: 'right' };
 
@@ -83,6 +83,9 @@ export class UIManager {
     if (s) s.scrollTop = scroll;
     if (key) screen.el.querySelector<HTMLElement>(`[data-key="${CSS.escape(key)}"]`)?.focus({ preventScroll: true });
   }
+
+  /** The music player on the current screen follows the song that plays. */
+  songChanged(): void { this.current?.song?.(); }
 
   back(): void { this.current?.wake?.(); if (this.current?.back) { this.audio.uiPick(); this.current.back(); } }
   accept(): void { this.current?.wake?.(); (document.activeElement as HTMLElement | null)?.click(); }

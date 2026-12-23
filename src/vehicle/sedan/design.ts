@@ -64,6 +64,14 @@ export interface SedanDesign {
   hoodLine: { back: number; front: number; end: number };
   badge?: [number, number];
   vents?: Corner[][];
+  /** Real openings in the flank: z as a fraction of the length, y in metres. */
+  intakes?: Corner[][];
+  /** Two for a coupe: one long door each side. */
+  doors?: 2;
+  /** Two when there is an engine where the back seat would be. */
+  seats?: 2;
+  /** Shaker scoop standing out of the bonnet. */
+  scoop?: boolean;
   /** Openings in the bonnet, seen from above: x and z in metres from the middle of the car. */
   bonnetVents?: Corner[][];
   stripes?: boolean;

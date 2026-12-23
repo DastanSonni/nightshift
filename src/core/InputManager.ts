@@ -1,13 +1,12 @@
 import { approach, clamp, damp } from './math';
-import type { Controls } from './types';
+import { DEFAULT_KEYS, FIXED_KEYS } from './keys';
+import type { Controls, GameSettings, KeyAction } from './types';
 
-export type Action = 'camera' | 'reset' | 'pause';
+export type Action = 'camera' | 'reset' | 'pause' | 'music';
 
-const KEYS: Record<string, string> = {
-  KeyW: 'gas', ArrowUp: 'gas', KeyS: 'brake', ArrowDown: 'brake', KeyA: 'left', ArrowLeft: 'left', KeyD: 'right', ArrowRight: 'right',
-  Space: 'hand', ShiftLeft: 'nitro', ShiftRight: 'nitro',
-};
-const ACTIONS: Record<string, Action> = { KeyC: 'camera', KeyR: 'reset', Escape: 'pause', KeyP: 'pause' };
+/** Actions that happen once per press; the rest are held. */
+const ONCE = new Set<KeyAction>(['camera', 'reset', 'music']);
+const keyMap = (keys: Record<KeyAction, string>): Record<string, KeyAction> => ({ ...FIXED_KEYS, ...Object.fromEntries((Object.entries(keys) as [KeyAction, string][]).map(([a, code]) => [code, a])) });
 
 /** Keyboard, gamepad and touch, merged into one smoothed set of controls. */
 export class InputManager {
@@ -22,16 +21,38 @@ export class InputManager {
   private readonly touch = new Set<string>();
   private readonly padWas = new Map<number, boolean>();
   private navCooldown = 0;
+  private keys = keyMap(DEFAULT_KEYS);
+  private sensitivity = 1;
+  private padOn = true;
+  private vibration = true;
+  private rumbleFor = 0;
 
   constructor() {
     addEventListener('keydown', (e) => {
       if (!this.driving) return;
-      if (KEYS[e.code]) { this.held.add(KEYS[e.code]); e.preventDefault(); }
-      if (ACTIONS[e.code] && !e.repeat) { e.preventDefault(); this.onAction(ACTIONS[e.code]); }
+      const action = e.code === 'Escape' || e.code === 'KeyP' ? 'pause' : this.keys[e.code];
+      if (!action) return;
+      e.preventDefault();
+      if (action === 'pause' || ONCE.has(action)) { if (!e.repeat) this.onAction(action as Action); } else this.held.add(action);
     });
-    addEventListener('keyup', (e) => { if (KEYS[e.code]) this.held.delete(KEYS[e.code]); });
+    addEventListener('keyup', (e) => { const action = this.keys[e.code]; if (action) this.held.delete(action); });
     addEventListener('blur', () => { this.held.clear(); this.touch.clear(); });
   }
+
+  configure(s: GameSettings): void {
+    this.keys = keyMap(s.keys);
+    this.sensitivity = s.steerSensitivity;
+    this.padOn = s.gamepad;
+    this.vibration = s.vibration;
+  }
+
+  /** Shake the gamepad for a moment: `strong` is the heavy motor, `weak` the fine one, both 0..1. */
+  rumble(strong: number, weak: number, ms: number): void {
+    if (!this.vibration || !this.padOn || (strong < 0.02 && weak < 0.02) || performance.now() < this.rumbleFor) return;
+    this.rumbleFor = performance.now() + ms * 0.8;
+    void this.pad()?.vibrationActuator?.playEffect('dual-rumble', { duration: ms, strongMagnitude: Math.min(1, strong), weakMagnitude: Math.min(1, weak) }).catch(() => undefined);
+  }
+  private pad(): Gamepad | undefined { return navigator.getGamepads?.().find((p) => p?.connected && p.mapping === 'standard') ?? undefined; }
 
   /** Bind an on-screen button. */
   bindTouch(el: HTMLElement, name: string): void {
@@ -56,10 +77,10 @@ export class InputManager {
     const on = (k: string) => this.held.has(k) || this.touch.has(k), c = this.controls;
     let gas = on('gas') ? 1 : 0, brake = on('brake') ? 1 : 0, steer = (on('right') ? 1 : 0) - (on('left') ? 1 : 0), analog = false;
     let hand = on('hand'), nitro = on('nitro');
-    const pad = navigator.getGamepads?.().find((p) => p?.connected && p.mapping === 'standard');
+    const pad = this.padOn ? this.pad() : undefined;
     if (pad) {
       const x = pad.axes[0] ?? 0, dead = 0.12;
-      if (Math.abs(x) > dead) { steer = Math.sign(x) * ((Math.abs(x) - dead) / (1 - dead)) ** 1.4; analog = true; }
+      if (Math.abs(x) > dead) { steer = Math.sign(x) * ((Math.abs(x) - dead) / (1 - dead)) ** (1.4 / this.sensitivity); analog = true; }
       gas = Math.max(gas, pad.buttons[7]?.value ?? 0);
       brake = Math.max(brake, pad.buttons[6]?.value ?? 0);
       hand ||= !!pad.buttons[0]?.pressed;
@@ -68,7 +89,7 @@ export class InputManager {
     }
     // Keys are all-or-nothing, so ramp them: quicker back to centre than out, slower at speed.
     const rate = analog ? 14 : steer === 0 ? 7.5 : Math.sign(steer) !== Math.sign(c.steer) ? 9 : 5.4 - clamp(speed / 70, 0, 1) * 2;
-    c.steer = analog ? damp(c.steer, steer, rate, dt) : approach(c.steer, steer, rate * dt);
+    c.steer = analog ? damp(c.steer, steer, rate * this.sensitivity, dt) : approach(c.steer, steer, rate * this.sensitivity * dt);
     c.throttle = approach(c.throttle, gas, (gas > c.throttle ? 6 : 10) * dt);
     c.brake = approach(c.brake, brake, (brake > c.brake ? 6 : 12) * dt);
     c.handbrake = hand;

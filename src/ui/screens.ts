@@ -1,6 +1,7 @@
 import { clamp, formatTime } from '../core/math';
-import type { CarId, GameSettings, ModeId, RaceConfig, TrackId, VehicleSpec, VisualTuning, WeatherId } from '../core/types';
+import type { CarId, ModeId, PerfPart, RaceConfig, TrackId, VehicleSpec, VisualTuning, WeatherId } from '../core/types';
 import type { SaveData } from '../core/SaveManager';
+import type { Music } from '../audio/Music';
 import { CAR_ORDER, CARS } from '../data/cars';
 import { CAREER, type CareerEvent } from '../data/career';
 import { CHALLENGES, describe, payFor, type Challenge } from '../data/challenges';
@@ -8,13 +9,14 @@ import { BODY_COLORS, NEON_COLORS, PERF_PARTS, RIM_COLORS, VISUAL_PARTS, type Vi
 import { TRACK_ORDER, TRACKS } from '../data/tracks';
 import { GHOST_MODES } from '../ghost/GhostRun';
 import { levelFor, recordKey, xpForLevel, type ProgressionSystem, type RaceResult, type Reward } from '../garage/ProgressionSystem';
-import { gains, MAX_STAGE, partPrice, rating, tunedSpec } from '../garage/TuningSystem';
+import { driftRating, gains, MAX_STAGE, partPrice, rating, tunedSpec } from '../garage/TuningSystem';
 import type { Standing } from '../race/standings';
 import { h, money } from './dom';
+import { musicPlayer } from './musicPlayer';
 import { mapShape, trackMap } from './trackMap';
 import type { Screen } from './UIManager';
 
-export type ScreenId = 'main' | 'setup' | 'tracks' | 'cars' | 'garage' | 'career' | 'challenges' | 'settings';
+export type ScreenId = 'main' | 'setup' | 'modes' | 'tracks' | 'cars' | 'garage' | 'career' | 'challenges' | 'settings';
 
 /** What screens may ask the game to do. */
 export interface GameApi {
@@ -32,8 +34,17 @@ export interface GameApi {
   /** Quickest ghost for these conditions. */
   ghostOf(track: TrackId, weather: WeatherId): { time: number; car: CarId } | null;
   toast(text: string): void;
+  /** The car stereo. */
+  readonly music: Music;
+  /** Graphics chip the browser runs on. */
+  readonly gpu: string;
+  /** Point the garage camera at what is being changed. */
+  look(at: Bench): void;
   sound(kind: 'pick' | 'deny' | 'buy'): void;
 }
+
+/** Work done in the garage, one tab each. */
+export type Bench = 'paint' | 'wheels' | 'body' | 'suspension' | 'performance';
 
 export const MODES: Record<ModeId, { name: string; text: string }> = {
   circuit: { name: 'Circuit race', text: 'Laps against a full grid. First across the line wins.' },
@@ -43,7 +54,8 @@ export const MODES: Record<ModeId, { name: string; text: string }> = {
   freeroam: { name: 'Free roam', text: 'No clock, no rivals. In the city and the yard the barriers are gone.' },
 };
 const MODE_ORDER: ModeId[] = ['circuit', 'touge', 'drift', 'timeattack', 'freeroam'];
-const WEATHER = { clear: 'Clear night', rain: 'Rain', fog: 'Fog' } as const, DIFFICULTY = { rookie: 'Rookie', pro: 'Pro', legend: 'Legend' } as const;
+const WEATHER = { clear: 'Clear night', rain: 'Rain', fog: 'Fog' } as const;
+export const DIFFICULTY = { rookie: 'Rookie', pro: 'Pro', legend: 'Legend' } as const;
 const MEDALS = ['None', 'Gold', 'Silver', 'Bronze'];
 
 const wallet = (g: GameApi) => {
@@ -52,11 +64,11 @@ const wallet = (g: GameApi) => {
     h('div', { class: 'credits' }, money(save.credits)),
     h('div', { class: 'rank' }, h('span', null, `Level ${level}`), h('i', { style: `--p:${((save.xp - from) / (to - from)).toFixed(3)}` }), h('span', null, `${save.rep.toLocaleString('en-US')} rep`)));
 };
-const header = (g: GameApi, title: string, back: () => void, note?: string) => h('header', { class: 'bar' },
+export const header = (g: GameApi, title: string, back: () => void, note?: string) => h('header', { class: 'bar' },
   h('button', { class: 'back', onclick: () => { g.sound('pick'); back(); } }, 'Back'), h('div', null, h('h1', null, title), note ? h('p', null, note) : null), wallet(g));
 
 /** A row whose value changes with a click, the arrow keys, or the two side buttons. */
-function stepper<T>(label: string, options: readonly T[], value: T, name: (v: T) => string, set: (v: T) => void, key = label): HTMLElement {
+export function stepper<T>(label: string, options: readonly T[], value: T, name: (v: T) => string, set: (v: T) => void, key = label): HTMLElement {
   const move = (d: number) => set(options[(options.indexOf(value) + d + options.length) % options.length]);
   const main = h('button', { class: 'step-value', 'data-step': '', 'data-key': key, onclick: () => move(1), onstep: (e: Event) => move((e as CustomEvent<number>).detail) }, name(value));
   return h('div', { class: 'step' }, h('span', { class: 'label' }, label), h('button', { class: 'nudge', tabindex: -1, 'aria-label': `Previous ${label}`, onclick: () => move(-1) }, '‹'), main, h('button', { class: 'nudge', tabindex: -1, 'aria-label': `Next ${label}`, onclick: () => move(1) }, '›'));
@@ -64,23 +76,34 @@ function stepper<T>(label: string, options: readonly T[], value: T, name: (v: T)
 
 export function mainMenu(g: GameApi): Screen {
   const entry = (label: string, note: string, run: () => void, first = false) => h('button', { class: 'menu-item', 'data-first': first || undefined, onclick: () => { g.sound('pick'); run(); } }, h('span', { class: 'name' }, label), h('span', { class: 'note' }, note));
-  const next = CAREER.find((e) => !g.save.career.includes(e.id)), setMode = (mode: ModeId) => { g.save.race = normalise({ ...g.save.race, mode, careerEvent: undefined }); g.go('setup'); };
+  const next = CAREER.find((e) => !g.save.career.includes(e.id)), player = musicPlayer(g.music);
   const list = h('nav', { class: 'menu', 'aria-label': 'Main menu' },
-    entry('START RACE', `${MODES[g.save.race.mode === 'drift' ? 'circuit' : g.save.race.mode].name}, ${TRACKS[g.save.race.track].name}`, () => (g.save.race.mode === 'drift' ? setMode('circuit') : g.go('setup')), true),
+    entry('START RACE', `${MODES[g.save.race.mode].name}, ${TRACKS[g.save.race.track].name}`, () => g.go('setup'), true),
     entry('CAREER', next ? `Next: ${next.title}, ${next.time}` : 'Night complete', () => g.go('career')),
     entry('CHALLENGES', `${Object.values(g.save.challenges).filter((c) => c.medal).length} of ${CHALLENGES.length} with a medal`, () => g.go('challenges')),
-    entry('DRIFT MODE', 'Two minutes, as sideways as you dare', () => setMode('drift')),
-    entry('GARAGE', `Tune the ${CARS[g.save.car].name}`, () => g.go('garage')),
+    entry('RACE MODES', 'Circuit, touge, drift, time attack, free roam', () => g.go('modes')),
+    entry('GARAGE', `Paint, wheels, body kit, suspension, performance`, () => g.go('garage')),
     entry('CAR SELECT', `${g.save.cars.length} of ${CAR_ORDER.length} owned`, () => g.go('cars')),
     entry('TRACK SELECT', 'Six roads, from the Bayshore to Spa', () => g.go('tracks')),
-    entry('SETTINGS', 'Graphics, sound, driving', () => g.go('settings')));
+    entry('SETTINGS', 'Graphics, audio, controls, gameplay', () => g.go('settings')));
   // The lane marker slides to whichever item is active, like a car changing lanes.
   const marker = h('i', { class: 'marker' });
   const follow = (e: Event) => { const b = (e.target as Element).closest<HTMLElement>('.menu-item'); if (b) marker.style.transform = `translateY(${b.offsetTop}px)`; };
   list.prepend(marker);
   list.addEventListener('focusin', follow);
   list.addEventListener('pointerover', follow);
-  return { el: h('section', { class: 'screen main' }, h('div', { class: 'title' }, h('h1', { class: 'logo' }, 'NIGHTSHIFT'), h('p', null, 'The city clocks out. You clock in.')), list, wallet(g)) };
+  return { song: player.update, el: h('section', { class: 'screen main' }, h('div', { class: 'title' }, h('h1', { class: 'logo' }, 'NIGHTSHIFT'), h('p', null, 'The city clocks out. You clock in.')), list, h('div', { class: 'corner' }, player.el, wallet(g))) };
+}
+
+export function modes(g: GameApi): Screen {
+  const back = () => g.go('main'), { race } = g.save;
+  const facts: Record<ModeId, string> = { circuit: 'Up to five rivals, 1 to 5 laps', touge: 'One against one', drift: `Best score ${(g.save.records[recordKey(race.track, 'drift')] ?? 0).toLocaleString('en-US')} here`, timeattack: 'Medals for a fast lap', freeroam: 'Drive as long as you like' };
+  return {
+    back,
+    el: h('section', { class: 'screen modes' }, header(g, 'Race modes', back, `On ${TRACKS[race.track].name}. The track is chosen next.`),
+      h('div', { class: 'mode-list scroll' }, MODE_ORDER.map((mode) => h('button', { class: 'mode-row', 'data-key': `mode-${mode}`, 'data-first': race.mode === mode || undefined, onclick: () => { g.sound('pick'); g.save.race = normalise({ ...race, mode, careerEvent: undefined, challenge: undefined }); g.persist(); g.go('setup'); } },
+        h('h2', null, MODES[mode].name), h('p', null, MODES[mode].text), h('span', null, facts[mode]))))),
+  };
 }
 
 /** Keep a race configuration valid when the mode or track changes. */
@@ -135,19 +158,20 @@ export function tracks(g: GameApi): Screen {
   };
 }
 
-const SPEC_BARS = [
-  { name: 'Power', get: (s: VehicleSpec) => s.enginePower * 1.36, max: 1000, unit: 'hp' },
-  { name: 'Torque', get: (s: VehicleSpec) => s.torque, max: 1000, unit: 'Nm' },
-  { name: 'Top speed', get: (s: VehicleSpec) => s.maxSpeed, max: 370, unit: 'km/h' },
-  { name: 'Grip', get: (s: VehicleSpec) => s.grip * 100, max: 165, unit: '' },
-  { name: 'Braking', get: (s: VehicleSpec) => s.brakePower * 10, max: 170, unit: '' },
-  { name: 'Drift', get: (s: VehicleSpec) => s.driftFactor * 100, max: 130, unit: '' },
-  { name: 'Weight', get: (s: VehicleSpec) => s.mass, max: 1900, unit: 'kg' },
+const SPEC_BARS: { name: string; get(s: VehicleSpec): number; max: number; unit?: string }[] = [
+  { name: 'Speed', get: (s) => s.maxSpeed, max: 370, unit: 'km/h' },
+  { name: 'Acceleration', get: (s) => (s.enginePower * s.acceleration * 500) / s.mass, max: 190 },
+  { name: 'Handling', get: (s) => s.steeringSensitivity * 55 + s.suspensionStiffness * 14 + s.drift.countersteer * 10 - s.mass / 60, max: 110 },
+  { name: 'Drift', get: driftRating, max: 115 },
+  { name: 'Grip', get: (s) => s.grip * 100, max: 165 },
+  { name: 'Braking', get: (s) => s.brakePower * 10, max: 170 },
+  { name: 'Nitro', get: (s) => s.nitroCapacity * s.nitroPower * 0.6, max: 170 },
 ];
+const engineLine = (s: VehicleSpec) => `${Math.round(s.enginePower * 1.36)} hp, ${Math.round(s.torque)} Nm, ${Math.round(s.mass).toLocaleString('en-US')} kg, ${s.rearDrive === 1 ? 'rear' : 'all'}-wheel drive`;
 /** @param base what to compare with: the car now owned, or the car before an upgrade */
 function specSheet(s: VehicleSpec, base = s): HTMLElement {
   return h('dl', { class: 'spec' }, SPEC_BARS.map((b) => {
-    const v = b.get(s), was = b.get(base), d = Math.round(v) - Math.round(was), tone = !d ? '' : d > 0 !== (b.name === 'Weight') ? 'up' : 'down', part = (n: number) => clamp(n / b.max, 0, 1).toFixed(3);
+    const v = b.get(s), was = b.get(base), d = Math.round(v) - Math.round(was), tone = !d ? '' : d > 0 ? 'up' : 'down', part = (n: number) => clamp(n / b.max, 0, 1).toFixed(3);
     return h('div', { class: tone }, h('dt', null, b.name), h('i', { style: `--v:${part(Math.min(v, was))};--n:${part(Math.max(v, was))}` }), h('dd', null, `${Math.round(v)}${b.unit ? ` ${b.unit}` : ''}`, d ? h('em', null, ` ${d > 0 ? '+' : '−'}${Math.abs(d)}`) : null));
   }));
 }
@@ -173,17 +197,17 @@ export function cars(g: GameApi): Screen {
     back,
     el: h('section', { class: 'screen cars' }, header(g, 'Car select', back),
       h('button', { class: 'arrow prev', 'data-key': 'prev', 'aria-label': 'Previous car', onclick: () => look(-1) }, '‹'), h('button', { class: 'arrow next', 'data-key': 'next', 'aria-label': 'Next car', onclick: () => look(1) }, '›'),
-      h('div', { class: 'car-sheet' }, h('div', { class: 'car-name' }, h('p', null, car.kind), h('h2', null, car.name), h('p', { class: 'lead' }, car.blurb), colours), h('div', { class: 'compare' }, other ? h('p', null, `Compared with your ${CARS[g.save.car].name}`) : null, specSheet(spec, mine)),
+      h('div', { class: 'car-sheet' }, h('div', { class: 'car-name' }, h('p', null, car.kind), h('h2', null, car.name), h('p', { class: 'lead' }, car.blurb), h('p', { class: 'engine' }, engineLine(spec)), colours), h('div', { class: 'compare' }, other ? h('p', null, `Compared with your ${CARS[g.save.car].name}`) : null, specSheet(spec, mine)),
         h('div', { class: 'car-act' }, h('div', { class: 'rating' }, String(rating(spec)), h('span', null, 'rating', other && d ? h('em', { class: d > 0 ? '' : 'worse' }, ` ${d > 0 ? '+' : '−'}${Math.abs(d)}`) : null)), act,
           !owned && (!open || short > 0) ? h('p', { class: 'short' }, open ? `${money(short)} short` : `You have ${g.save.rep.toLocaleString('en-US')} rep`) : null))),
   };
 }
 
-type Tab = 'paint' | 'body' | 'stance' | 'performance';
-let tab: Tab = 'paint';
+let tab: Bench = 'paint';
 let draft: { visual: VisualTuning; buy: { key: string; name: string; price: number } | null } | null = null;
 export function garage(g: GameApi): Screen {
   const id = g.save.car, set = g.save.setups[id], v = draft?.visual ?? set.visual, now = tunedSpec(CARS[id].spec, set);
+  g.look(tab);
   const leave = (to: ScreenId) => { draft = null; g.previewVisual(null); g.go(to); };
   const paint = (patch: Partial<VisualTuning>) => { Object.assign(set.visual, patch); if (draft) Object.assign(draft.visual, patch); g.persist(); g.previewVisual(draft?.visual ?? null); };
   const swatches = (label: string, key: 'body' | 'rimColor' | 'neon', colors: string[]) => h('fieldset', null, h('legend', null, label), h('div', { class: 'swatches' },
@@ -202,22 +226,24 @@ export function garage(g: GameApi): Screen {
       } }, h('span', null, o.name), h('span', { class: 'cost' }, set.visual[pid] === i ? 'Fitted' : own ? 'Owned' : money(o.price)));
     })));
   };
-  const content: Record<Tab, () => HTMLElement[]> = {
-    paint: () => [...(CARS[id].palette ? [swatches('Factory colours', 'body', CARS[id].palette!)] : []), swatches('Body colour', 'body', BODY_COLORS), swatches('Rim colour', 'rimColor', RIM_COLORS), swatches('Underglow', 'neon', NEON_COLORS)],
-    body: () => (['rim', 'spoiler', 'frontBumper', 'rearBumper', 'exhaust'] as VisualPart[]).map(parts),
-    stance: () => [slider('Ride height', 'lowering', 'Tall', 'Slammed'), slider('Window tint', 'tint', 'Clear', 'Limo'), h('p', { class: 'hint' }, 'A lower car rolls less and turns in harder, but feels every bump.')],
-    performance: () => PERF_PARTS.map((p) => {
+  const content: Record<Bench, () => HTMLElement[]> = {
+    paint: () => [...(CARS[id].palette ? [swatches('Factory colours', 'body', CARS[id].palette!)] : []), swatches('Body colour', 'body', BODY_COLORS), swatches('Underglow', 'neon', NEON_COLORS), slider('Window tint', 'tint', 'Clear', 'Limo')],
+    wheels: () => [parts('rim'), swatches('Rim colour', 'rimColor', RIM_COLORS)],
+    body: () => (['spoiler', 'frontBumper', 'rearBumper', 'exhaust'] as VisualPart[]).map(parts),
+    suspension: () => [slider('Ride height', 'lowering', 'Tall', 'Slammed'), h('p', { class: 'hint' }, 'A lower car rolls less and turns in harder, but feels every bump.'), ...stages(['suspension', 'brakes', 'tires'])],
+    performance: () => stages(['engine', 'turbo', 'gearbox', 'nitro']),
+  };
+  const stages = (ids: PerfPart[]) => PERF_PARTS.filter((p) => ids.includes(p.id)).map((p) => {
       const stage = set.perf[p.id], price = partPrice(p.id, stage), after = price === null ? now : tunedSpec(CARS[id].spec, { ...set, perf: { ...set.perf, [p.id]: stage + 1 } });
       const sheet = () => el.querySelector('.spec')?.replaceWith(specSheet(after, now)), reset = () => el.querySelector('.spec')?.replaceWith(specSheet(now));
       return h('div', { class: 'perf', onpointerenter: sheet, onpointerleave: reset, onfocusin: sheet, onfocusout: reset }, h('div', null, h('h3', null, p.name), h('p', null, p.detail), price === null ? null : h('p', { class: 'gains' }, gains(now, after).map((s) => s.replaceAll(' ', '\u00a0')).join(', '))), h('div', { class: 'stages', 'aria-label': `Stage ${stage} of ${MAX_STAGE}` }, [1, 2, 3].map((n) => h('i', { class: n <= stage ? 'on' : '' }))),
         price === null ? h('span', { class: 'maxed' }, 'Maxed') : h('button', { class: 'buy', 'data-key': `perf-${p.id}`, onclick: () => { if (g.progress.buyStage(id, p.id)) { g.sound('buy'); g.toast(`${p.name} upgraded to stage ${stage + 1}`); g.redraw(); } else { g.sound('deny'); g.toast(`You need ${money(price - g.save.credits)} more`); } } }, money(price)));
-    }),
-  };
-  const names: Record<Tab, string> = { paint: 'Paint', body: 'Body kit', stance: 'Stance', performance: 'Performance' };
+    });
+  const names: Record<Bench, string> = { paint: 'Paint', wheels: 'Wheels', body: 'Body kit', suspension: 'Suspension', performance: 'Performance' };
   const buy = draft?.buy;
   const el = h('section', { class: 'screen garage' }, header(g, 'Garage', () => leave('main'), CARS[id].name),
     h('aside', { class: 'bench' },
-      h('div', { class: 'tabs', role: 'tablist' }, (Object.keys(names) as Tab[]).map((t) => h('button', { role: 'tab', 'aria-selected': String(t === tab), 'data-key': `tab-${t}`, 'data-first': t === tab || undefined, onclick: () => { tab = t; draft = null; g.previewVisual(null); g.sound('pick'); g.redraw(); } }, names[t]))),
+      h('div', { class: 'tabs', role: 'tablist' }, (Object.keys(names) as Bench[]).map((t) => h('button', { role: 'tab', 'aria-selected': String(t === tab), 'data-key': `tab-${t}`, 'data-first': t === tab || undefined, onclick: () => { tab = t; g.look(t); draft = null; g.previewVisual(null); g.sound('pick'); g.redraw(); } }, names[t]))),
       h('div', { class: 'scroll bench-body' }, content[tab]()),
       buy ? h('div', { class: 'purchase' }, h('span', null, `${buy.name} (preview)`), h('button', { class: 'go', 'data-key': 'buy', onclick: () => {
         if (g.progress.buyVisual(id, buy.key, buy.price)) { Object.assign(set.visual, draft!.visual); draft = null; g.persist(); g.previewVisual(null); g.sound('buy'); g.toast(`${buy.name} fitted`); g.redraw(); }
@@ -253,39 +279,15 @@ export function challenges(g: GameApi): Screen {
   return { back, el: h('section', { class: 'screen career challenges' }, header(g, 'Challenges', back, `${CHALLENGES.length} ways to prove it`), h('ol', { class: 'scroll shifts' }, CHALLENGES.map(row))) };
 }
 
-export function settings(g: GameApi, back: () => void, inRace = false): Screen {
-  const s = g.save.settings;
-  const set = (patch: Partial<GameSettings>) => { Object.assign(s, patch); g.persist(); g.settingsChanged(); g.sound('pick'); g.redraw(); };
-  const volume = (label: string, key: 'master' | 'engine' | 'sfx' | 'music') => h('div', { class: 'step' }, h('span', { class: 'label' }, label), h('input', { type: 'range', min: 0, max: 1, step: 0.05, value: s[key], 'aria-label': `${label} volume`, 'data-key': key, oninput: (e: Event) => { s[key] = Number((e.target as HTMLInputElement).value); g.settingsChanged(); }, onchange: () => { g.persist(); g.sound('pick'); } }));
-  const onOff = (v: boolean) => (v ? 'On' : 'Off'), bool = [true, false] as const;
-  const keys: [string, string][] = [['W / S', 'Gas / brake and reverse'], ['A / D', 'Steer'], ['Space', 'Handbrake'], ['Shift', 'Nitro'], ['C', 'Change camera'], ['R', 'Back to the road'], ['Esc', 'Pause']];
-  let armed = false;
-  const wipe = h('button', { class: 'plain danger', onclick: () => { if (armed) { g.resetProgress(); return; } armed = true; wipe.textContent = 'Press again to erase cars, credits and records'; } }, 'Reset progress');
-  return {
-    back,
-    el: h('section', { class: 'screen settings' }, header(g, 'Settings', back),
-      h('div', { class: 'cols' }, h('div', { class: 'panel scroll' },
-        h('h2', null, 'Graphics'), stepper('Quality', ['low', 'medium', 'high', 'ultra'] as const, s.quality, (q) => q[0].toUpperCase() + q.slice(1), (quality) => set({ quality })),
-        stepper('Auto-adjust', bool, s.autoQuality, onOff, (autoQuality) => set({ autoQuality })),
-        h('p', { class: 'hint' }, inRace ? 'Scenery density and lamp lights change with the next race.' : 'Auto-adjust lowers quality while the frame rate is low, never above your choice.'),
-        h('h2', null, 'Sound'), volume('Master', 'master'), volume('Engine', 'engine'), volume('Effects', 'sfx'), volume('Music', 'music'),
-        h('h2', null, 'Driving'), stepper('Drift assist', bool, s.driftAssist, onOff, (driftAssist) => set({ driftAssist })),
-        stepper('Damage', ['full', 'visual', 'off'] as const, s.damage, (d) => ({ full: 'Affects handling', visual: 'Looks only', off: 'Off' })[d], (damage) => set({ damage })),
-        stepper('Best-lap ghost', bool, s.ghost, onOff, (ghost) => set({ ghost })),
-        stepper('Camera shake', bool, s.cameraShake, onOff, (cameraShake) => set({ cameraShake })), inRace ? null : wipe),
-      h('div', { class: 'brief' }, h('h2', null, 'Controls'), h('dl', { class: 'keys' }, keys.map(([k, t]) => h('div', null, h('dt', null, k), h('dd', null, t)))),
-        h('p', { class: 'hint' }, 'Gamepad: triggers for gas and brake, A handbrake, RB nitro, Y camera, Back reset.')))),
-  };
-}
-
 export function loading(config: RaceConfig): Screen {
-  const tips = ['Tap the handbrake while turning to start a drift, then steer to choose the angle.', 'Drifting and checkpoints both refill your nitro.', 'Change direction without straightening up to raise the multiplier.', 'Drifting within a metre or so of the wall scores half as much again.', 'A bent front end costs you steering. Lift before you hit things.', 'Slipping past on the inside works best under braking.'];
+  const tips = ['Hold the handbrake and steer in to drift. More lock, more angle.', 'Swing the wheel across while sliding to link one corner to the next.', 'Off the gas with the handbrake up, the car spins right round. Useful, once you mean it.', 'Drifting and checkpoints both refill your nitro.', 'Change direction without straightening up to raise the multiplier.', 'Drifting within a metre or so of the wall scores half as much again.', 'A bent front end costs you steering. Lift before you hit things.', 'Slipping past on the inside works best under braking.'];
   return { el: h('section', { class: 'screen loading' }, trackMap(config.track, 9), h('div', null, h('h1', null, TRACKS[config.track].name), h('p', null, `${MODES[config.mode].name}, ${WEATHER[config.weather].toLowerCase()}`)), h('p', { class: 'tip' }, tips[Math.floor(Math.random() * tips.length)])) };
 }
 
-export function pause(o: { where: string; resume(): void; photo(): void; restart(): void; settings(): void; quit(): void; roaming: boolean }): Screen {
+export function pause(o: { where: string; music: Music; resume(): void; photo(): void; restart(): void; settings(): void; quit(): void; roaming: boolean }): Screen {
   const b = (label: string, run: () => void, first = false) => h('button', { class: 'menu-item', 'data-first': first || undefined, onclick: run }, h('span', { class: 'name' }, label));
-  return { back: o.resume, el: h('section', { class: 'screen pause' }, h('div', null, h('h1', null, 'Paused'), h('p', null, o.where)), h('nav', { class: 'menu' }, b('RESUME', o.resume, true), b(o.roaming ? 'START AGAIN' : 'RESTART', o.restart), b('PHOTO MODE', o.photo), b('SETTINGS', o.settings), b(o.roaming ? 'BANK POINTS AND LEAVE' : 'MAIN MENU', o.quit))) };
+  const player = musicPlayer(o.music);
+  return { back: o.resume, song: player.update, el: h('section', { class: 'screen pause' }, h('div', null, h('h1', null, 'Paused'), h('p', null, o.where)), h('nav', { class: 'menu' }, b('RESUME', o.resume, true), b(o.roaming ? 'START AGAIN' : 'RESTART', o.restart), b('PHOTO MODE', o.photo), b('SETTINGS', o.settings), b(o.roaming ? 'BANK POINTS AND LEAVE' : 'MAIN MENU', o.quit)), player.el) };
 }
 
 const disc = (medal: number, on = true) => h('i', { class: `disc m${medal}${on ? '' : ' empty'}`, 'aria-hidden': 'true' });

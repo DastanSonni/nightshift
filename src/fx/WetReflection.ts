@@ -1,4 +1,4 @@
-import { HalfFloatType, LinearFilter, LinearMipmapLinearFilter, Matrix4, PerspectiveCamera, Plane, Vector3, Vector4, WebGLRenderTarget } from 'three';
+import { LinearFilter, LinearMipmapLinearFilter, Matrix4, PerspectiveCamera, Plane, Vector3, Vector4, WebGLRenderTarget, HalfFloatType } from 'three';
 import type { Scene, WebGLRenderer } from 'three';
 
 /** Renders the scene mirrored in the road plane under the camera. Road shaders sample it by world position. */

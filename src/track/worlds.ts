@@ -4,7 +4,7 @@ import {
 } from 'three';
 import type { Material, Texture } from 'three';
 import { clamp, lerp, rng, smoothstep, TAU } from '../core/math';
-import { merge, place } from '../vehicle/BodyBuilder';
+import { merge, place } from '../vehicle/geometry';
 
 import { noiseTexture } from './materials';
 import { blockMesh, glow, hairpinLamps, hills, nearest, ranges, tokyo, torii, type Block, type Scenery } from './scenery';
@@ -509,6 +509,7 @@ export function momiji(b: TrackBuilder, terrain: Terrain, density: number): Scen
       #include <colorspace_fragment>
     }`,
   }));
+  leaves.userData.ambient = true;
   leaves.frustumCulled = false; leaves.layers.set(1); leaves.renderOrder = 4;
   group.add(leaves);
 
@@ -516,7 +517,9 @@ export function momiji(b: TrackBuilder, terrain: Terrain, density: number): Scen
   const mist: InstanceSpec[] = [];
   for (let k = 0; k < 44; k++) { const a = random() * TAU, r = 300 + random() * 330; mist.push({ x: -80 + Math.cos(a) * r, y: -22 + random() * 34, z: 20 + Math.sin(a) * r, yaw: random() * TAU, sx: 130 + random() * 150, sz: 70 + random() * 80 }); }
   const haze = new MeshBasicMaterial({ color: 0x9aa6cc, transparent: true, opacity: 0.2, depthWrite: false, blending: AdditiveBlending, fog: false, side: DoubleSide, map: painted(128, 128, (c) => { const r = c.createRadialGradient(64, 64, 0, 64, 64, 64); r.addColorStop(0, '#ffffff'); r.addColorStop(1, '#000000'); c.fillStyle = r; c.fillRect(0, 0, 128, 128); }) });
-  group.add(instances(new PlaneGeometry(1, 1).rotateX(-Math.PI / 2), haze, mist, { cell: 2000 }));
+  const fogbank = instances(new PlaneGeometry(1, 1).rotateX(-Math.PI / 2), haze, mist, { cell: 2000 });
+  fogbank.traverse((o) => { o.userData.ambient = true; });
+  group.add(fogbank);
   const cone: number[] = [], tint: number[] = [], idx: number[] = [], seg = 72, rings = 12, snow = new Color(0xb9c3e4), rock = new Color(0x3b4470), col = new Color();
   for (let r = 0; r <= rings; r++) for (let k = 0; k <= seg; k++) {
     const t = r / rings, a = (k / seg) * TAU, y = 520 * (1 - t) ** 1.7 + (r ? 0 : -14), rad = 40 + t * 820;

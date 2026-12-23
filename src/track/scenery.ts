@@ -5,8 +5,8 @@ import {
 } from 'three';
 import { clamp, clamp01, noise2, rng, smoothstep, TAU } from '../core/math';
 import type { SolidBox } from '../vehicle/PhysicsWorld';
-import { BodyBuilder, merge, place } from '../vehicle/BodyBuilder';
-import { SHAPES } from '../vehicle/carShapes';
+import { merge, place } from '../vehicle/geometry';
+import { sedanBody } from '../vehicle/sedan/cache';
 import { CARS } from '../data/cars';
 import { buildingMaterial, noiseTexture, signAtlas, SIGNS, vendingMaterial } from './materials';
 import { SKETCH_GLSL } from '../vehicle/sketch';
@@ -47,13 +47,12 @@ export const blockMesh = (list: Block[], style: 'city' | 'shed'): Group =>
 function parkedCars(spots: InstanceSpec[]): Group {
   const group = new Group();
   if (!spots.length) return group;
-  const def = CARS.hachi, b = new BodyBuilder(SHAPES.hachi, def.dims), r = def.dims.wheelRadius;
+  const def = CARS.hachi, b = sedanBody('hachi', def.dims, 'far'), { parts } = b, r = def.dims.wheelRadius;
   const wheels = [-1, 1].flatMap((s) => [true, false].map((f) => place(new CylinderGeometry(r, r, 0.2, 14), s * 0.76, r, b.axleZ(f), 0, 0, Math.PI / 2)));
-  const lights = [-1, 1].map((s) => place(new BoxGeometry(0.34, 0.09, 0.02), s * 0.54, 0.68, def.dims.length / 2 + 0.005));
   group.add(
-    instances(merge([b.shell, b.cabinPaint]), new MeshStandardMaterial({ color: 0xffffff, roughness: 0.35, metalness: 0.4 }), spots),
-    instances(merge([b.cabinGlass, ...wheels]), new MeshStandardMaterial({ color: 0x07080a, roughness: 0.3 }), spots.map((s) => ({ ...s, color: undefined }))),
-    instances(merge(lights), glow(0xff2020, 0.5), spots.map((s) => ({ ...s, color: undefined }))),
+    instances(parts.paint.clone(), new MeshStandardMaterial({ color: 0xffffff, roughness: 0.35, metalness: 0.4 }), spots),
+    instances(merge([parts.glass, parts.trim, parts.gloss, parts.cavity, parts.head, ...wheels]), new MeshStandardMaterial({ color: 0x07080a, roughness: 0.3 }), spots.map((s) => ({ ...s, color: undefined }))),
+    instances(parts.tail.clone(), glow(0xff2020, 0.5), spots.map((s) => ({ ...s, color: undefined }))),
   );
   // Behind the barrier: their reflections would never be seen.
   group.traverse((o) => o.layers.set(1));

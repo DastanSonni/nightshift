@@ -1,4 +1,5 @@
 import type { CarId } from '../../core/types';
+import { brute, hachi, kaze, vanta } from './coupes';
 import type { SedanDesign } from './design';
 
 /** 1990s street sedan: long rounded nose, oval lamps, tight roof and a boot that kicks up. */
@@ -236,4 +237,4 @@ const haneul: SedanDesign = {
   seat: 0xd4d6d8,
 };
 
-export const DESIGNS: Partial<Record<CarId, SedanDesign>> = { tsuki, adler, bison, velluto, haneul };
+export const DESIGNS: Partial<Record<CarId, SedanDesign>> = { hachi, kaze, brute, vanta, tsuki, adler, bison, velluto, haneul };

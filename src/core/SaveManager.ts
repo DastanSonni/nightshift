@@ -1,11 +1,13 @@
-import type { CarId, CarSetup, GameSettings, Quality, RaceConfig } from './types';
+import type { CarId, CarSetup, GameSettings, GraphicsSettings, Quality, RaceConfig } from './types';
 import { CAREER } from '../data/career';
 import { CAR_ORDER } from '../data/cars';
 import { CHALLENGES } from '../data/challenges';
 import { defaultSetup, VISUAL_PARTS } from '../data/parts';
-import { QUALITY } from '../data/quality';
+import { AUTO_GRAPHICS, QUALITY } from '../data/quality';
+import { SONGS } from '../data/songs';
 import { TRACK_ORDER } from '../data/tracks';
 import { CAMERA_MODES, type CameraMode } from './CameraController';
+import { DEFAULT_KEYS, RESERVED } from './keys';
 import { clamp, clamp01 } from './math';
 
 export interface SaveData {
@@ -35,7 +37,8 @@ export function freshSave(touch = false): SaveData {
     version: 1, credits: 6000, rep: 0, xp: 0, races: 0, wins: 0, car: 'kaze', cars: ['hachi', 'kaze'],
     setups: Object.fromEntries(CAR_ORDER.map((id) => [id, defaultSetup(id)])) as Record<CarId, CarSetup>,
     records: {}, career: [], challenges: {}, camera: 'chase',
-    settings: { quality, master: 0.8, engine: 0.7, sfx: 0.8, music: 0.5, cameraShake: true, driftAssist: true, damage: 'full', autoQuality: true, ghost: true },
+    settings: { quality, master: 0.8, engine: 0.7, sfx: 0.8, music: 0.5, cameraShake: true, driftAssist: true, damage: 'full', autoQuality: true, ghost: true,
+      graphics: { ...AUTO_GRAPHICS }, showFps: false, mute: false, keys: { ...DEFAULT_KEYS }, steerSensitivity: 1, cameraSensitivity: 1, gamepad: true, vibration: true, units: 'kmh', song: SONGS[0].id, musicPaused: false },
     race: { mode: 'circuit', track: 'tokyo', weather: 'rain', laps: 2, opponents: 4, difficulty: 'pro' },
   };
 }
@@ -84,6 +87,15 @@ function check(d: SaveData, base: SaveData): SaveData {
   s.quality = oneOf(s.quality, Object.keys(QUALITY) as Quality[], base.settings.quality);
   s.damage = oneOf(s.damage, ['full', 'visual', 'off'], base.settings.damage);
   for (const k of ['master', 'engine', 'sfx', 'music'] as const) s[k] = clamp01(s[k]);
+  const g = s.graphics, pick = <K extends keyof GraphicsSettings>(k: K, allowed: GraphicsSettings[K][]) => { g[k] = oneOf(g[k], allowed, AUTO_GRAPHICS[k]); };
+  pick('shadows', ['auto', 'off', 'low', 'high']); pick('bloom', ['auto', 'off', 'on']); pick('reflections', ['auto', 'off', 'low', 'high']); pick('ambient', ['auto', 'off', 'on']);
+  pick('rain', ['auto', 'light', 'medium', 'dense']); pick('particles', ['auto', 'low', 'medium', 'high']); pick('antialias', ['auto', 'off', '2x', '4x']); pick('motion', ['auto', 'off', 'on']);
+  g.resolution = clamp(g.resolution, 0.5, 1.5);
+  s.steerSensitivity = clamp(s.steerSensitivity, 0.5, 1.5);
+  s.cameraSensitivity = clamp(s.cameraSensitivity, 0.5, 1.5);
+  s.units = oneOf(s.units, ['kmh', 'mph'], 'kmh');
+  s.song = oneOf(s.song, SONGS.map((x) => x.id), SONGS[0].id);
+  if (new Set(Object.values(s.keys)).size !== Object.keys(s.keys).length || Object.values(s.keys).some((k) => RESERVED.has(k))) s.keys = { ...DEFAULT_KEYS };
   r.mode = oneOf(r.mode, ['circuit', 'touge', 'drift', 'timeattack', 'freeroam'], base.race.mode);
   r.track = oneOf(r.track, TRACK_ORDER, base.race.track);
   r.weather = oneOf(r.weather, ['clear', 'rain', 'fog'], base.race.weather);

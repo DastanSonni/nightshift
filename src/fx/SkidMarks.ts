@@ -8,8 +8,10 @@ export class SkidMarks {
   private readonly pos = new Float32Array(QUADS * 12);
   private readonly col = new Float32Array(QUADS * 16);
   private next = 0;
-  private readonly last = new Map<number, { l: Vector3; r: Vector3; at: Vector3; a: number }>();
+  private readonly last = new Map<number, { l: Vector3; r: Vector3; at: Vector3; a: number; on: boolean }>();
   private readonly side = new Vector3();
+  private readonly l = new Vector3();
+  private readonly r = new Vector3();
 
   constructor() {
     const g = new BufferGeometry(), idx = new Uint32Array(QUADS * 6);
@@ -34,32 +36,33 @@ export class SkidMarks {
 
   /** @param key unique per tyre */
   lay(key: number, p: Vector3, normal: Vector3, width: number, strength: number): void {
-    const prev = this.last.get(key);
-    if (strength < 0.12) { this.last.delete(key); return; }
-    if (!prev) {
-      this.last.set(key, { l: p.clone(), r: p.clone(), at: p.clone(), a: 0 });
-      return;
-    }
-    const d2 = prev.at.distanceToSquared(p);
+    let prev = this.last.get(key);
+    if (strength < 0.12) { if (prev) prev.on = false; return; }
+    if (!prev) this.last.set(key, (prev = { l: new Vector3(), r: new Vector3(), at: new Vector3(), a: 0, on: false }));
+    const d2 = prev.on ? prev.at.distanceToSquared(p) : Infinity;
     if (d2 < 0.09) return;
-    if (d2 > 25) { this.last.delete(key); return; }
-    this.side.copy(p).sub(prev.at).cross(normal).normalize().multiplyScalar(width / 2);
-    const l = p.clone().sub(this.side).addScaledVector(normal, 0.018), r = p.clone().add(this.side).addScaledVector(normal, 0.018);
-    if (prev.a === 0) { prev.l.copy(prev.at).sub(this.side).addScaledVector(normal, 0.018); prev.r.copy(prev.at).add(this.side).addScaledVector(normal, 0.018); }
-    const i = this.next, a = Math.min(0.9, strength * 0.95);
+    if (d2 > 25) { prev.at.copy(p); prev.a = 0; prev.on = true; return; }
+    const { side, l, r } = this;
+    side.copy(p).sub(prev.at).cross(normal).normalize().multiplyScalar(width / 2);
+    l.copy(p).sub(side).addScaledVector(normal, 0.018); r.copy(p).add(side).addScaledVector(normal, 0.018);
+    if (prev.a === 0) { prev.l.copy(prev.at).sub(side).addScaledVector(normal, 0.018); prev.r.copy(prev.at).add(side).addScaledVector(normal, 0.018); }
+    const i = this.next, a = Math.min(0.9, strength * 0.95), { pos, col } = this;
     this.next = (i + 1) % QUADS;
-    this.pos.set([prev.l.x, prev.l.y, prev.l.z, prev.r.x, prev.r.y, prev.r.z, l.x, l.y, l.z, r.x, r.y, r.z], i * 12);
-    this.col.set([0.008, 0.008, 0.01, prev.a, 0.008, 0.008, 0.01, prev.a, 0.008, 0.008, 0.01, a, 0.008, 0.008, 0.01, a], i * 16);
+    prev.l.toArray(pos, i * 12); prev.r.toArray(pos, i * 12 + 3); l.toArray(pos, i * 12 + 6); r.toArray(pos, i * 12 + 9);
+    for (let k = 0; k < 4; k++) { const c = i * 16 + k * 4; col[c] = col[c + 1] = 0.008; col[c + 2] = 0.01; col[c + 3] = k < 2 ? prev.a : a; }
     // Send only the new quad: rewriting the whole buffer makes the driver wait for the frame that is still using it.
-    for (const [n, size] of [['position', 12], ['color', 16]] as const) {
-      const at = this.mesh.geometry.getAttribute(n) as BufferAttribute;
-      at.addUpdateRange(i * size, size);
-      at.needsUpdate = true;
-    }
-    this.last.set(key, { l, r, at: p.clone(), a });
+    this.send('position', i, 12);
+    this.send('color', i, 16);
+    prev.l.copy(l); prev.r.copy(r); prev.at.copy(p); prev.a = a;
   }
 
-  lift(key: number): void { this.last.delete(key); }
+  private send(name: string, quad: number, size: number): void {
+    const at = this.mesh.geometry.getAttribute(name) as BufferAttribute;
+    at.addUpdateRange(quad * size, size);
+    at.needsUpdate = true;
+  }
+
+  lift(key: number): void { const prev = this.last.get(key); if (prev) prev.on = false; }
 
   clear(): void {
     this.last.clear();

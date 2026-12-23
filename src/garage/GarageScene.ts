@@ -7,13 +7,25 @@ import type { SceneManager } from '../core/SceneManager';
 import type { CarId, VisualTuning } from '../core/types';
 import { CARS } from '../data/cars';
 import { MIRROR_GLSL } from '../fx/WetReflection';
-import { merge, place } from '../vehicle/BodyBuilder';
+import { merge, place } from '../vehicle/geometry';
+import type { Bench } from '../ui/screens';
 import { VehicleModel } from '../vehicle/VehicleModel';
 
 /** Lamp power for a mid-grey car. */
 const KEY = 50, RIM = 42, FILL = 9;
 
 export type GarageView = 'menu' | 'tune' | 'select';
+
+/** Where the camera stands for each job: angle round the car (0 is behind it), distance, height, and the point it looks at in half lengths, metres up. */
+const BENCHES: Record<Bench, { turn: number; r: number; h: number; at: [number, number] }> = {
+  paint: { turn: 2.35, r: 7.1, h: 1.6, at: [0, 0.62] },
+  wheels: { turn: 2.05, r: 4.3, h: 0.75, at: [-0.5, 0.45] },
+  body: { turn: 0.62, r: 6.6, h: 1.75, at: [0.25, 0.7] },
+  suspension: { turn: 1.57, r: 6.3, h: 0.62, at: [0, 0.5] },
+  performance: { turn: 2.75, r: 5.9, h: 2.3, at: [-0.45, 0.6] },
+};
+/** Length of a car's entrance, s. */
+const ENTRANCE = 1.5;
 
 /** The workshop: a turntable, light tubes and a polished floor. Used by the menu, car select and garage. */
 export class GarageScene {
@@ -29,12 +41,23 @@ export class GarageScene {
   private readonly key: SpotLight;
   private readonly rim: SpotLight;
   private readonly fill = new SpotLight(0xdfe8ff, FILL, 18, 0.75, 1, 1.4);
-  private reveal = 0;
+  private bench: Bench = 'paint';
+  /** Travelling to a bench; the slow orbit waits until the hand lets go. */
+  private settled = true;
+  /** Seconds left of the entrance: the car rolls up out of the dark while the lights come on. */
+  private entrance = 0;
+  private exposure = 1;
+  private readonly aim = new Vector3(0, 0.62, 0);
+  private readonly wantAim = new Vector3();
+  private readonly right = new Vector3();
+  private readonly origin = new Vector3();
+  private readonly up = new Vector3(0, 1, 0);
+  private readonly glow: { mesh: MeshBasicMaterial; color: Color }[] = [];
 
   constructor(private readonly stage: SceneManager) {
     const s = this.scene;
     s.background = new Color(0x05070d);
-    s.fog = new Fog(0x05070d, 14, 34);
+    s.fog = new Fog(0x070a14, 16, 44);
     s.environment = stage.environment('garage');
     s.environmentIntensity = 1.05;
     this.buildRoom();
@@ -70,7 +93,7 @@ export class GarageScene {
     f.layers.set(1);
     s.add(f);
 
-    const wall = new MeshStandardMaterial({ color: 0x1c212c, roughness: 0.85 }), dark = new MeshStandardMaterial({ color: 0x0e1016, roughness: 0.6, metalness: 0.4 });
+    const wall = new MeshStandardMaterial({ color: 0x2c3448, roughness: 0.8 }), dark = new MeshStandardMaterial({ color: 0x0e1016, roughness: 0.6, metalness: 0.4 });
     const parts = [place(new BoxGeometry(26, 7, 0.3), 0, 3.5, 10), place(new BoxGeometry(26, 7, 0.3), 0, 3.5, -11), place(new BoxGeometry(0.3, 7, 22), -12, 3.5, 0), place(new BoxGeometry(0.3, 7, 22), 12, 3.5, 0)];
     s.add(new Mesh(merge(parts), wall));
     const frame = [];
@@ -80,8 +103,20 @@ export class GarageScene {
     for (let i = 0; i < 17; i++) frame.push(place(new BoxGeometry(7.6, 0.05, 0.07), 0, 0.3 + i * 0.26, 9.8));
     s.add(new Mesh(merge(frame), dark));
 
-    const tube = (color: number, power: number, list: [number, number, number, number, number, number][]) =>
-      s.add(new Mesh(merge(list.map(([x, y, z, a, b, c]) => place(new BoxGeometry(a, b, c), x, y, z))), new MeshBasicMaterial({ color: new Color(color).multiplyScalar(power) })));
+    const tube = (color: number, power: number, list: [number, number, number, number, number, number][], breathe = false) => {
+      const m = new MeshBasicMaterial({ color: new Color(color).multiplyScalar(power) });
+      if (breathe) this.glow.push({ mesh: m, color: m.color.clone() });
+      s.add(new Mesh(merge(list.map(([x, y, z, a, b, c]) => place(new BoxGeometry(a, b, c), x, y, z))), m));
+    };
+    // Light lines: two rails in the floor beside the platform, and uprights that march along both walls.
+    tube(0xff9e3d, 1.9, [[-4.35, 0.012, 0, 0.05, 0.02, 15], [4.35, 0.012, 0, 0.05, 0.02, 15]], true);
+    tube(0x7d98ff, 1.5, [-8.4, -4.2, 0, 4.2, 8.4].flatMap((z) => [[-11.36, 3.4, z, 0.04, 5.4, 0.05], [11.36, 3.4, z, 0.04, 5.4, 0.05]] as [number, number, number, number, number, number][]), true);
+    tube(0x7d98ff, 1.5, [-9, -6, 6, 9].map((x) => [x, 3.4, 9.82, 0.05, 5.4, 0.04] as [number, number, number, number, number, number]), true);
+    // Slatted wall panels between the uprights catch the light and give the dark some depth.
+    const slats = [];
+    for (const x of [-11.8, 11.8]) for (let i = 0; i < 40; i++) slats.push(place(new BoxGeometry(0.08, 2.5, 0.07), x, 4.6, -9.6 + i * 0.49));
+    for (let i = 0; i < 46; i++) { const x = -11.4 + i * 0.507; if (Math.abs(x) > 4.4) slats.push(place(new BoxGeometry(0.07, 6.4, 0.09), x, 3.3, 9.8), place(new BoxGeometry(0.07, 6.4, 0.09), x, 3.3, -10.8)); }
+    s.add(new Mesh(merge(slats), new MeshStandardMaterial({ color: 0x3a4360, roughness: 0.5, metalness: 0.35 })));
     tube(0xeaf1ff, 2.6, [-6.3, -2.1, 2.1, 6.3].flatMap((z) => [[-3.4, 5.6, z, 4.6, 0.05, 0.09], [3.4, 5.6, z, 4.6, 0.05, 0.09]] as [number, number, number, number, number, number][]));
     tube(0xff9e3d, 2.2, [[-11.78, 1.1, 0, 0.05, 0.05, 19], [-4.2, 4.75, 9.8, 0.06, 0.06, 0.06], [0, 4.85, 9.76, 8, 0.05, 0.05]]);
     tube(0x6f8dff, 2, [[11.78, 1.1, 0, 0.05, 0.05, 19]]);
@@ -106,6 +141,7 @@ export class GarageScene {
     deck.position.y = 0.05;
     deck.receiveShadow = true;
     const ring = new Mesh(new RingGeometry(3.05, 3.1, 90).rotateX(-Math.PI / 2), new MeshBasicMaterial({ color: new Color(0xff9e3d).multiplyScalar(2) }));
+    this.glow.unshift({ mesh: ring.material, color: ring.material.color.clone() });
     ring.position.y = 0.104;
     this.table.add(deck, ring);
   }
@@ -138,39 +174,53 @@ export class GarageScene {
     this.table.add(this.model.root);
     // Expose for the paint, as a photographer would: white cars need far less light than black ones.
     const c = new Color(visual.body), light = 1.25 - 0.95 * Math.sqrt(0.3 * c.r + 0.6 * c.g + 0.1 * c.b);
-    this.key.intensity = KEY * light; this.rim.intensity = RIM * light; this.fill.intensity = FILL * light;
-    this.scene.environmentIntensity = 0.75 + 0.35 * light;
-    if (changed) this.reveal = 1;
+    this.exposure = light;
+    if (changed) this.entrance = matchMedia('(prefers-reduced-motion: reduce)').matches ? 0 : ENTRANCE;
   }
 
-  setView(view: GarageView): void { this.view = view; }
-  rotate(dx: number, dy: number): void { this.drag += dx * 0.006; this.dragY = clamp(this.dragY + dy * 0.008, -0.85, 3.6); }
+  setView(view: GarageView): void { if (view !== this.view) { this.view = view; this.dragY = 0; this.settled = view !== 'tune'; } }
+  /** Walk round to the part being worked on. */
+  look(at: Bench): void { if (at !== this.bench || this.view !== 'tune') { this.bench = at; this.dragY = 0; this.settled = false; } }
+  rotate(dx: number, dy: number): void { this.settled = true; this.drag += dx * 0.006; this.dragY = clamp(this.dragY + dy * 0.008, -0.85, 3.6); }
 
   update(dt: number, camera: PerspectiveCamera): void {
     this.time += dt;
-    this.angle += dt * (this.view === 'menu' ? 0.09 : 0.16) + this.drag;
+    const { orbit: o, model } = this, tune = this.view === 'tune', b = BENCHES[this.bench], half = (model?.def.dims.length ?? 4.6) / 2;
+    if (tune && !this.settled) {
+      const d = b.turn - this.angle, turn = Math.atan2(Math.sin(d), Math.cos(d));
+      this.angle += turn * (1 - Math.exp(-3.2 * dt));
+    } else this.angle += dt * (tune ? 0 : this.view === 'menu' ? 0.09 : 0.16);
+    this.angle += this.drag;
     this.drag *= Math.exp(-6 * dt);
-    this.reveal = damp(this.reveal, 0, 5, dt);
-    this.model?.pulseNeon(this.time);
+
+    this.entrance = Math.max(0, this.entrance - dt);
+    const t = 1 - this.entrance / ENTRANCE, eased = 1 - (1 - t) ** 3, lit = clamp((t - 0.12) / 0.75, 0, 1) ** 1.6;
+    if (model) { model.root.position.z = (1 - eased) * 5.5; model.roll((1 - eased) * 5.5); model.pulseNeon(this.time); }
+    const light = this.exposure * lit;
+    this.key.intensity = KEY * light; this.rim.intensity = RIM * light; this.fill.intensity = FILL * light;
+    this.scene.environmentIntensity = (0.75 + 0.35 * this.exposure) * (0.12 + 0.88 * lit);
+    // The light lines breathe slowly, and sweep up with a new car.
+    this.glow.forEach((g, i) => g.mesh.color.copy(g.color).multiplyScalar((0.9 + 0.1 * Math.sin(this.time * 0.7 + i * 1.9)) * (0.25 + 0.75 * clamp(t * 2.2 - i * 0.22, 0, 1))));
+
     // On a phone held sideways the panels take more of the picture, so the car moves further out of their way.
-    const portrait = camera.aspect < 1, wide = camera.aspect > 1.95, goal = { menu: { r: 6.3, h: 1.15, x: -1.35 }, tune: { r: wide ? 8 : 7.1, h: 1.6, x: wide ? 3 : 1.75 }, select: { r: wide ? 7.6 : 6.3, h: 1.35, x: 0 } }[this.view];
-    const o = this.orbit;
+    const portrait = camera.aspect < 1, wide = camera.aspect > 1.95, goal = { menu: { r: 6.3, h: 1.15, x: -1.35 }, tune: { r: b.r + (wide ? 0.9 : 0), h: b.h, x: (wide ? 3 : 1.75) * (b.r / 7.1) }, select: { r: wide ? 7.6 : 6.3, h: 1.35, x: 0 } }[this.view];
     o.radius = damp(o.radius, goal.r * (portrait ? 1.75 : 1), 3, dt);
     o.height = damp(o.height, goal.h + this.dragY, 4, dt);
     o.shiftX = damp(o.shiftX, portrait ? 0 : goal.x, 3, dt);
     o.azimuth = this.angle;
+    this.wantAim.set(0, portrait ? (this.view === 'select' ? -0.9 : -1.5) : wide && this.view === 'select' ? 0 : tune ? b.at[1] : 0.62, tune && !portrait ? b.at[0] * half : 0);
+    this.aim.lerp(this.wantAim, 1 - Math.exp(-3 * dt));
     // Raising the view swings it over the car instead of backing away from it.
-    const lift = Math.max(0, o.height - 1.6), r = Math.sqrt(Math.max(o.radius ** 2 - lift ** 2 * 1.6, 9)) + this.reveal * 1.6, sway = this.view === 'menu' ? Math.sin(this.time * 0.17) * 0.35 : 0;
-    camera.position.set(Math.sin(o.azimuth) * r, o.height + sway, Math.cos(o.azimuth) * r);
+    const lift = Math.max(0, o.height - 1.6), r = Math.sqrt(Math.max(o.radius ** 2 - lift ** 2 * 1.6, 9)) + this.entrance * 0.9, sway = this.view === 'menu' ? Math.sin(this.time * 0.17) * 0.35 : 0;
+    camera.position.set(Math.sin(o.azimuth) * r, Math.max(0.3, o.height + sway), Math.cos(o.azimuth) * r + this.aim.z);
     this.fill.position.set(Math.sin(o.azimuth + 0.5) * 6, 3.4, Math.cos(o.azimuth + 0.5) * 6);
     camera.up.set(0, 1, 0);
     // Slide the car sideways in frame to leave room for the interface.
-    const right = new Vector3(Math.cos(o.azimuth), 0, -Math.sin(o.azimuth));
-    camera.lookAt(right.multiplyScalar(o.shiftX).setY(portrait ? (this.view === 'select' ? -0.9 : -1.5) : wide && this.view === 'select' ? 0 : 0.62));
+    camera.lookAt(this.right.set(Math.cos(o.azimuth), 0, -Math.sin(o.azimuth)).multiplyScalar(o.shiftX).add(this.aim));
     // Upright phones: a wider lens fits the whole car, held above the panels.
     const fov = portrait ? 56 : 42;
     if (camera.fov !== fov) { camera.fov = fov; camera.updateProjectionMatrix(); }
-    this.stage.setMirrorPlane(new Vector3(0, 0, 0), new Vector3(0, 1, 0));
+    this.stage.setMirrorPlane(this.origin, this.up);
     this.stage.useMirror = true;
   }
 }

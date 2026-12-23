@@ -5,7 +5,7 @@ export const MAX_STAGE = 3;
 
 /** Applies a setup to a car's factory numbers. The result is what the physics engine receives. */
 export function tunedSpec(base: VehicleSpec, setup: CarSetup): VehicleSpec {
-  const p = setup.perf, v = setup.visual, s = { ...base };
+  const p = setup.perf, v = setup.visual, s = { ...base, drift: { ...base.drift } };
   s.enginePower *= (1 + 0.09 * p.engine) * (1 + 0.07 * p.turbo);
   s.torque *= (1 + 0.08 * p.engine) * (1 + 0.04 * p.turbo);
   s.maxSpeed *= 1 + 0.032 * p.turbo + 0.012 * p.engine;
@@ -13,7 +13,10 @@ export function tunedSpec(base: VehicleSpec, setup: CarSetup): VehicleSpec {
   s.acceleration *= 1 + 0.035 * p.gearbox;
   s.suspensionStiffness *= 1 + 0.09 * p.suspension;
   s.steeringSensitivity *= 1 + 0.05 * p.suspension;
+  s.drift.countersteer *= 1 + 0.05 * p.suspension;
+  s.drift.rotationResistance *= 1 - 0.03 * p.suspension;
   s.brakePower *= 1 + 0.09 * p.brakes;
+  s.drift.handbrake *= 1 + 0.03 * p.brakes;
   s.grip *= 1 + 0.042 * p.tires;
   s.nitroCapacity *= 1 + 0.2 * p.nitro;
   s.nitroPower *= 1 + 0.12 * p.nitro;
@@ -41,10 +44,14 @@ export function gains(a: VehicleSpec, b: VehicleSpec): string[] {
   if (b.shiftTime < a.shiftTime) out.push(`shifts ${Math.round((a.shiftTime - b.shiftTime) * 1000)} ms quicker`);
   pct(a.acceleration, b.acceleration, '% pull');
   pct(a.steeringSensitivity, b.steeringSensitivity, '% steering response');
+  n(driftRating(a), driftRating(b), 'drift');
   pct(a.nitroCapacity, b.nitroCapacity, '% nitro');
   pct(a.nitroPower, b.nitroPower, '% nitro kick');
   return out.map((s) => s.replace(' %', '%'));
 }
+
+/** How far, how freely and how cheaply a car slides, on a scale where 100 is a very willing one. */
+export const driftRating = ({ drift: d }: VehicleSpec): number => d.angle * 85 + d.countersteer * 25 + (1 - d.rearGrip) * 35 - (d.rotationResistance - 1) * 25;
 
 /** One number for comparing cars, on the same scale for every setup. */
 export function rating(s: VehicleSpec): number {

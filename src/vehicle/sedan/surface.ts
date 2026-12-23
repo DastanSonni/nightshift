@@ -109,6 +109,13 @@ export class SedanSurface {
     return this.roof.at(z + lerp(-cabin.bowFront, cabin.bowRear, mid) * w * w) - cabin.crown * w * w - cabin.round * 0.25;
   }
 
+  /** Where the windscreen reaches a height, in the middle of the car. */
+  screenZ(y: number): number {
+    let z = this.d.cabin.roof[2][0] * this.L;
+    while (z > this.cabinFrom && this.roof.at(z) > y) z -= 0.005;
+    return z;
+  }
+
   /** Half-width of the front or rear screen opening between the pillars at a height. */
   screenHalf(y: number, end: 'front' | 'rear'): number {
     const r = this.d.cabin.roof, mid = ((r[2][0] + r[r.length - 3][0]) / 2) * this.L, dir = end === 'front' ? -1 : 1;

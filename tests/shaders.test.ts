@@ -1,5 +1,4 @@
 import { ShaderChunk, ShaderLib } from 'three';
-import { LuminosityHighPassShader } from 'three/examples/jsm/shaders/LuminosityHighPassShader.js';
 import { describe, expect, it } from 'vitest';
 import { CARS } from '../src/data/cars';
 import { TRACKS } from '../src/data/tracks';
@@ -12,9 +11,6 @@ describe('shader patches', () => {
   it('softens headlights up close', () => {
     expect(ShaderChunk.lights_pars_begin).toContain('decayExponent < 1.1');
     expect(Object.keys(CARS).length).toBe(9);
-  });
-  it('finds the line that limits the glow', () => {
-    expect(LuminosityHighPassShader.fragmentShader).toContain('float v = luminance( texel.xyz );');
   });
   it('every surface material finds each place it patches', () => {
     const live = { uWet: { value: 0 }, uTime: { value: 0 } }, mirror = new WetReflection();

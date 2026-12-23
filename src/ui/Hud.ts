@@ -27,6 +27,7 @@ export class Hud {
   private readonly center: HTMLElement;
   private readonly drift: HTMLElement;
   private readonly toast: HTMLElement;
+  units: 'kmh' | 'mph' = 'kmh';
   private shownSpeed = 0;
   private rpm = 0;
   private toastTimer = 0;
@@ -71,7 +72,7 @@ export class Hud {
     this.drift = h('div', { class: 'drift' }, h('div', { class: 'chain' }, t('chain', 'points'), t('mult', 'mult')), h('div', { class: 'link' }, (this.linkBar = h('i', null))), t('driftNote', 'note'));
     this.center = h('div', { class: 'center', 'aria-live': 'assertive' });
     this.toast = h('div', { class: 'hud-toast' });
-    const speed = h('div', { class: 'speed' }, t('speed', 'digits'), h('span', { class: 'unit' }, 'KM/H'));
+    const speed = h('div', { class: 'speed' }, t('speed', 'digits'), t('unit', 'unit'));
     const gauge = h('div', { class: 'gauge' }, dial, t('gear', 'gear'), speed);
 
     const map = this.buildMap(config.track);
@@ -152,7 +153,9 @@ export class Hud {
     const { sim, config } = this, { race, player } = sim, me = race.player, p = player.physics;
     this.shownSpeed = damp(this.shownSpeed, p.kmh, 14, dt);
     this.rpm = damp(this.rpm, p.rpm, 22, dt);
-    this.set('speed', String(Math.round(this.shownSpeed)));
+    const mph = this.units === 'mph';
+    this.set('speed', String(Math.round(this.shownSpeed * (mph ? 0.6214 : 1))));
+    this.set('unit', mph ? 'MPH' : 'KM/H');
     if (this.set('gear', p.gear < 0 ? 'R' : race.phase === 'countdown' ? 'N' : String(p.gear))) {
       const g = this.text.get('gear')!;
       g.classList.remove('bump');

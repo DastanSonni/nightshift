@@ -4,7 +4,7 @@ import {
 } from 'three';
 import type { Material } from 'three';
 import { loopDelta } from '../core/math';
-import { merge, place } from '../vehicle/BodyBuilder';
+import { merge, place } from '../vehicle/geometry';
 import type { WetReflection } from '../fx/WetReflection';
 import { noiseTexture, roadMaterial, tunnelMaterial, type SurfaceUniforms } from './materials';
 import type { TrackPath } from './TrackPath';

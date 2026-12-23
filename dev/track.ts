@@ -28,7 +28,7 @@ at.forEach((item, k) => {
   cam.updateMatrixWorld();
   for (let i = 0; i < 2; i++) {
     world.update(3 + i / 60, s);
-    world.weather.update(1 / 60, p, cam.position, new Vector3(), false);
+    world.weather.update(1 / 60, p, new Vector3(0, 0, -1).applyQuaternion(m.root.quaternion), p, up, cam.position, new Vector3(), false);
     stage.useMirror = true; stage.setMirrorPlane(p, new Vector3(0, 1, 0));
     stage.render(1 / 60);
   }

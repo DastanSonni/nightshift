@@ -1,6 +1,6 @@
 import { BufferAttribute, BufferGeometry, CylinderGeometry, LatheGeometry, SphereGeometry, TorusGeometry, Vector2 } from 'three';
 import { lerp, smoothstep } from '../core/math';
-import { clean, merge, place } from './BodyBuilder';
+import { clean, merge, place } from './geometry';
 
 export interface WheelParts { tyre: BufferGeometry; rim: BufferGeometry; dark: BufferGeometry; disc: BufferGeometry; caliper: BufferGeometry }
 

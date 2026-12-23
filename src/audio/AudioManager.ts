@@ -49,7 +49,7 @@ export class AudioManager {
   apply(s: GameSettings): void {
     this.settings = s;
     const t = this.ctx.currentTime;
-    this.master.gain.setTargetAtTime(s.master ** 1.5, t, 0.05);
+    this.master.gain.setTargetAtTime(s.mute ? 0 : s.master ** 1.5, t, 0.05);
     this.engineBus.gain.setTargetAtTime(s.engine ** 1.5, t, 0.05);
     this.sfxBus.gain.setTargetAtTime(s.sfx ** 1.5, t, 0.05);
     this.musicBus.gain.setTargetAtTime(s.music ** 1.5 * 0.8, t, 0.05);
@@ -105,6 +105,11 @@ export class AudioManager {
   handbrake(): void {
     for (let i = 0; i < 3; i++) this.tone(this.sfxBus, 'square', 1900 - i * 150, 900, 0.05, 0.02, i * 0.028);
     this.burst(this.sfxBus, { type: 'bandpass', freq: 700, to: 260, q: 1.5, gain: 0.4, time: 0.14 });
+  }
+  /** The tyres bite again: a short bark, deeper for a heavier slide. */
+  bite(k: number): void {
+    this.burst(this.sfxBus, { type: 'bandpass', freq: 1500 - k * 350, to: 620, q: 5, gain: 0.5 * k, time: 0.16, attack: 0.008 });
+    this.tone(this.sfxBus, 'sine', 95, 48, 0.25 * k, 0.12);
   }
   hit(strength: number): void {
     const t = this.ctx.currentTime;

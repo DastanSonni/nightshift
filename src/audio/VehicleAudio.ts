@@ -50,6 +50,8 @@ export class VehicleAudio {
   private wasNitro = false;
   private wasHand = false;
   private wasThrottle = 0;
+  /** Deepest slide of the drift that is going on, 0..1. */
+  private deep = 0;
   /** Set for one frame when the exhaust pops; the model shows a flash. */
   popped = false;
 
@@ -131,8 +133,12 @@ export class VehicleAudio {
     this.turbo!.gain.gain.setTargetAtTime(this.spool * def.turbo * 0.022, t, 0.05);
 
     const slide = Math.max(...p.wheels.map((w) => w.slide)), v = p.planarSpeed, grounded = p.grounded ? 1 : 0;
-    this.level('squeal', slide * grounded * (this.raining ? 0.12 : 0.75) * smoothstep(3, 10, v), 880 + v * 9 + slide * 240);
-    this.level('scrub', slide * grounded * (this.raining ? 0.5 : 0.3));
+    // The rear axle sings, higher the faster the rubber crosses the road; a wide angle adds a rough tear underneath.
+    const cross = v * Math.sin(Math.min(Math.abs(p.slipAngle), 1.5)), rear = Math.max(p.wheels[2].slide, p.wheels[3].slide), warble = Math.sin(t * 23) * 18 + Math.sin(t * 61) * 9;
+    this.level('squeal', slide * grounded * (this.raining ? 0.12 : 0.34 + 0.42 * smoothstep(1, 11, cross)) * smoothstep(3, 10, v), 760 + v * 6 + cross * 26 + warble);
+    this.level('scrub', grounded * (this.raining ? 0.5 * slide : 0.16 * slide + 0.3 * rear * smoothstep(0.3, 0.9, Math.abs(p.slipAngle))), 420 + cross * 16);
+    this.deep = Math.max(this.deep, p.driftAmount * smoothstep(3, 10, cross));
+    if (this.deep > 0.35 && p.driftAmount < 0.4 && Math.abs(p.slipAngle) < 0.12) { if (grounded && !this.raining && v > 8) audio.bite(this.deep); this.deep = 0; }
     this.level('wind', smoothstep(14, 85, v) * 0.42, 320 + v * 13);
     this.level('road', smoothstep(2, 40, v) * grounded * (p.mods.offroad ? 1.5 : 0.5), 130 + v * 4);
     this.level('nitro', boost * 0.42);

@@ -98,6 +98,17 @@ export class VehiclePhysics {
   private lastSpeed = 0;
   private reverseHold = 0;
   private airTime = 0;
+  /** 0..1, bite of the handbrake: grabs at once, lets the rear grip come back gradually. */
+  private hand = 0;
+  /** Seconds left in which a swing from one side to the other still counts as one slide. */
+  private swing = 0;
+  /** How far past the comfortable angle a held handbrake has pushed the car, as a share of that angle. */
+  private excess = 0;
+  /** Rate at which the direction of travel turns, rad/s, left positive. */
+  private courseRate = 0;
+  private course = 0;
+  /** Horizontal force of all four tyres this step, N. */
+  private readonly tyreForce = new Vector3();
 
   constructor(private readonly physics: PhysicsWorld, readonly spec: VehicleSpec, readonly dims: CarDims) {
     const { mass } = spec, { length: l, width: w } = dims;
@@ -141,7 +152,8 @@ export class VehiclePhysics {
     this.body.setRotation({ x: 0, y: Math.sin(yaw / 2), z: 0, w: Math.cos(yaw / 2) }, true);
     this.body.setLinvel({ x: -Math.sin(yaw) * speed, y: 0, z: -Math.cos(yaw) * speed }, true);
     this.body.setAngvel({ x: 0, y: 0, z: 0 }, true);
-    this.driftAmount = 0;
+    this.driftAmount = this.hand = this.swing = this.excess = this.courseRate = 0;
+    this.course = yaw;
     this.steer = 0;
     this.gear = 1;
     this.sync();
@@ -183,6 +195,11 @@ export class VehiclePhysics {
     this.slipAngle = planar > 2.5 ? Math.atan2(latV, Math.abs(this.speed)) : 0;
     this.accelG = damp(this.accelG, (this.speed - this.lastSpeed) / dt / 9.81, 8, dt);
     this.lastSpeed = this.speed;
+    if (planar > 2.5) {
+      const course = Math.atan2(-this.velocity.x, -this.velocity.z), turned = Math.atan2(Math.sin(course - this.course), Math.cos(course - this.course));
+      this.courseRate = damp(this.courseRate, clamp(turned / dt, -3, 3), 18, dt);
+      this.course = course;
+    } else this.courseRate = 0;
 
     if (this.frozen) {
       this.rpm = damp(this.rpm, lerp(spec.idleRpm, spec.redline * 0.92, input.throttle), 6, dt);
@@ -236,7 +253,9 @@ export class VehiclePhysics {
 
     // Tyres
     const driven = [1 - spec.rearDrive, spec.rearDrive];
-    const rearGrip = lerp(1, clamp(0.8 - 0.12 * (spec.driftFactor - 1), 0.55, 0.95), this.driftAmount);
+    const { drift } = spec, amount = this.driftAmount;
+    const rearGrip = lerp(1, drift.rearGrip, amount) * (1 - 0.4 * drift.handbrake * this.hand);
+    this.tyreForce.set(0, 0, 0);
     for (const wheel of this.wheels) {
       if (!wheel.grounded) {
         wheel.spinRate = damp(wheel.spinRate, this.speed / dims.wheelRadius, 0.5, dt);
@@ -250,13 +269,14 @@ export class VehiclePhysics {
       this.velocityAt(wheel.contact, vel);
       const vLong = vel.dot(dir), vLat = vel.dot(side);
       const locked = input.handbrake && !wheel.front;
-      const limit = mu * wheel.load * (wheel.front ? lerp(0.93, 1.05, this.driftAmount) : rearGrip);
+      const limit = mu * wheel.load * (wheel.front ? lerp(0.93, drift.frontGrip, amount) : 1);
 
-      let fx = (drive.force * driven[wheel.front ? 0 : 1]) / 2;
+      // The handbrake also declutches: pulled in a straight line it stops the car, whatever the throttle says.
+      let fx = (drive.force * (1 - 0.8 * this.hand * (1 - amount)) * driven[wheel.front ? 0 : 1]) / 2;
       const stop = (Math.abs(vLong) * spec.mass) / 4 / dt;
       const brake = drive.brake * spec.brakePower * spec.mass * (wheel.front ? 0.35 : 0.15) * 1.15;
       if (this.frozen) fx = -Math.sign(vLong) * Math.min(stop * 0.5, limit);
-      else if (locked) fx = -Math.sign(vLong) * Math.min(limit * 0.6, stop * 0.5);
+      else if (locked) fx = -Math.sign(vLong) * Math.min(limit * 0.6 * drift.handbrake * (1 - 0.8 * amount * input.throttle), stop * 0.5);
       else if (brake > 0) fx -= Math.sign(vLong) * Math.min(brake, stop * 0.6);
       const spinUp = Math.abs(fx) / (limit + 1);
       fx = clamp(fx, -limit * 0.97, limit * 0.97);
@@ -266,11 +286,12 @@ export class VehiclePhysics {
       // At a crawl, ask only for what stops the sideways creep, otherwise the car jitters when parked.
       const settle = (Math.abs(vLat) * spec.mass) / 4 / dt;
       fy = clamp(fy, -settle * 0.35, settle * 0.35);
-      if (locked) fy *= 0.42;
+      if (!wheel.front) fy *= rearGrip;
       const share = clamp01(Math.abs(fx) / (limit + 1));
       fy *= Math.sqrt(1 - share * share * (wheel.front ? 0.45 : 0.62));
 
       force.copy(dir).multiplyScalar(fx).addScaledVector(side, fy);
+      this.tyreForce.add(force);
       // Lifting the point of action toward the centre of mass keeps body roll visible but stops rollovers.
       at.copy(wheel.contact).addScaledVector(this.up, this.comY * 0.62);
       body.addForceAtPoint(force, at, true);
@@ -284,7 +305,7 @@ export class VehiclePhysics {
     }
 
     this.applyAero(contacts, force);
-    if (contacts >= 2) this.applyDriftAssist(dt, input, mu, planar, rel);
+    if (contacts >= 2) this.applyDrift(dt, input, mu, planar, rel);
     else this.selfRight(dt);
     if (mods.offroad && contacts > 0 && planar > 9) {
       force.set(-this.velocity.x, 0, -this.velocity.z).multiplyScalar(spec.mass * 0.32);
@@ -348,12 +369,23 @@ export class VehiclePhysics {
   }
 
   private updateDriftState(dt: number, input: Controls): void {
-    const angle = Math.abs(this.slipAngle), v = this.planarSpeed;
-    const sliding = smoothstep(0.17, 0.36, angle) * smoothstep(7, 12, v);
-    const kicked = input.handbrake && v > 8 && Math.abs(input.steer) > 0.15 ? 1 : 0;
-    const keep = input.throttle > 0.2 || input.handbrake ? 1 : 0.35;
-    const target = this.speed < 0 ? 0 : Math.max(kicked, sliding * keep);
-    this.driftAmount = damp(this.driftAmount, target, target > this.driftAmount ? 9 : 3.2, dt);
+    const { recovery } = this.spec.drift, v = this.planarSpeed, steering = Math.abs(input.steer);
+    const pulled = input.handbrake && !this.frozen;
+    this.hand = damp(this.hand, pulled ? 1 : 0, pulled ? 14 : recovery * 1.4, dt);
+    const sliding = smoothstep(0.17, 0.36, Math.abs(this.slipAngle)) * smoothstep(7, 12, v);
+    const kicked = pulled && v > 7 && steering > 0.15 ? 1 : 0;
+    // Opposite lock carries the car through the straight-ahead point into the next slide.
+    const crossed = this.driftAmount > 0.35 && steering > 0.35 && input.steer * this.slipAngle > 0 && Math.abs(this.slipAngle) > 0.12;
+    this.swing = crossed ? 0.7 : Math.max(0, this.swing - dt);
+    const linking = this.swing > 0 && steering > 0.35 && v > 8 && (pulled || input.throttle > 0.25) ? 0.9 : 0;
+    const keep = pulled || input.throttle > 0.2 ? 1 : 0.35;
+    const target = this.speed < 0 ? 0 : Math.max(kicked, linking, sliding * keep);
+    this.driftAmount = damp(this.driftAmount, target, target > this.driftAmount ? 9 : recovery, dt);
+
+    // Full lock on a held handbrake winds the angle up: slowly under power, into a spin without it.
+    const winding = pulled && steering > 0.85 && this.driftAmount > 0.6 && input.steer * this.slipAngle <= 0;
+    if (winding) this.excess = Math.min(this.excess + dt * lerp(1.5, 0.12, input.throttle), lerp(2, 0.15, input.throttle));
+    else this.excess = damp(this.excess, 0, 4, dt);
   }
 
   private updateSteering(dt: number, input: Controls, mu: number): void {
@@ -368,52 +400,57 @@ export class VehiclePhysics {
   }
 
   /**
-   * In a slide, steering chooses an angle instead of a wheel position: toward the corner widens it,
-   * away closes it, lifting off ends it. This is what makes drifting possible on a keyboard.
+   * The slide itself. Steering chooses an angle instead of a wheel position: into the corner widens it, opposite
+   * lock closes it and then swings the car to the other side, and hands off lets it straighten. The nose is moved by
+   * a limited torque, never set, so every change takes time, and control fades as the angle nears a spin.
    */
-  private applyDriftAssist(dt: number, input: Controls, mu: number, planar: number, tmp: Vector3): void {
-    const { spec, body } = this;
-    const amount = this.driftAmount;
-    const w = body.angvel();
+  private applyDrift(dt: number, input: Controls, mu: number, planar: number, tmp: Vector3): void {
+    const { spec, body, slipAngle: slip, driftAmount: amount } = this, { drift } = spec;
+    const w = body.angvel(), wide = Math.abs(slip), steering = Math.abs(input.steer);
+    const help = this.driftAssist ? 1 : 0.4;
     let dw = 0;
-    if (input.handbrake && planar > 6 && Math.abs(this.slipAngle) < 0.7) {
-      const want = -input.steer * 1.9 * spec.driftFactor;
-      dw += (want - this.yawRate) * 2.6 * dt * Math.abs(input.steer);
-    }
-    if (this.driftAssist && amount > 0.15 && this.speed > 5) {
-      const dir = Math.sign(this.slipAngle) || -Math.sign(input.steer) || 1;
-      const into = clamp(-input.steer * dir, -1, 1);
-      const power = input.handbrake ? 1 : smoothstep(0.1, 0.7, input.throttle);
-      // Hands off the wheel, the car straightens itself even at full throttle.
-      const hold = 0.09 * power;
-      const wide = (into >= 0 ? lerp(hold, 0.68 * lerp(0.3, 1, power), into) : lerp(hold, -0.1, -into)) * spec.driftFactor;
-      const error = wide * dir - this.slipAngle;
-      // Rate at which the direction of travel itself is turning, so the nose follows the arc.
-      const arc = clamp((mu * 11.5 * 0.72 * (0.35 + 0.65 * Math.max(into, 0))) / Math.max(planar, 8), 0, 1.4) * dir;
-      dw += (clamp(error * 3.4, -2.2, 2.2) + arc * (0.25 + 0.75 * Math.abs(into)) - this.yawRate) * 5.2 * amount * dt;
+
+    if (amount > 0.1 && planar > 5 && this.speed > -1) {
+      const power = smoothstep(0.1, 0.7, input.throttle), dir = Math.sign(slip), against = input.steer * slip > 0 && wide > 0.03;
+      // Faster roads ask for flatter slides.
+      const reach = drift.angle * lerp(0.94, 0.72, smoothstep(18, 45, planar)) * (lerp(lerp(0.3, 1, power), 1.08, this.hand) + this.excess);
+      const rest = dir * Math.min(wide / 0.2, 1) * lerp(0.09 * power, drift.angle * 0.55, this.hand);
+      const goal = lerp(rest, -Math.sign(input.steer) * reach, against ? smoothstep(0.3, 0.95, steering) : steering);
+      const control = 1 - smoothstep(1.05, 1.5, wide);
+      const fastest = against ? 2.5 * drift.countersteer : 2.3 + 1.5 * Math.min(this.excess, 1);
+      const turn = clamp((goal - slip) * 3.4, -fastest, fastest) + this.courseRate;
+      dw += (turn - this.yawRate) * (5.5 / drift.rotationResistance) * lerp(0.7, 1, clamp01(this.mods.surfaceGrip)) * amount * control * help * dt;
+
+      // Sliding tyres pointed across the road mostly brake. Top their cornering up to what this car can carry in a
+      // slide, so the path keeps bending toward the nose; opposite lock runs it wide, too much angle ploughs on.
+      const bite = against ? lerp(0.72, 0.15, steering) : lerp(0.72, 1, steering), over = smoothstep(drift.angle * 1.4, drift.angle * 2.1, wide);
+      const wanted = mu * 11.5 * drift.driftGrip * Math.min(wide / 0.3, 1) * bite * lerp(0.75, 1, power) * (1 - 0.75 * over);
+      const leftX = this.velocity.z / planar, leftZ = -this.velocity.x / planar;
+      const have = ((this.tyreForce.x * leftX + this.tyreForce.z * leftZ) * dir) / spec.mass;
+      const add = clamp(wanted - have, 0, mu * 8) * spec.mass * amount * help * dir;
+      tmp.set(leftX * add, 0, leftZ * add);
+      if (input.throttle > 0.2) {
+        // Sliding also scrubs speed; feed some back so a held throttle carries the drift through the corner.
+        const feed = spec.mass * mu * 11.5 * Math.sin(Math.min(wide, 0.8)) * 0.42 * amount * input.throttle * (1 - 0.15 * this.hand) * clamp01((17 + spec.maxSpeed * 0.035 - planar) / 8);
+        tmp.x += (this.velocity.x / planar) * feed;
+        tmp.z += (this.velocity.z / planar) * feed;
+      }
+      body.addForce(tmp, true);
     }
     if (!input.handbrake && this.speed > 8) {
       // Outside a slide, damp the yaw toward what the front wheels ask for. Without this a fast car
       // on a wet road swings from side to side like a pendulum.
-      const ask = clamp((-this.speed * Math.tan(this.steer - this.slipAngle * 0.82 * amount * (this.driftAssist ? 1 : 0))) / this.dims.wheelbase, -1, 1);
+      const ask = clamp((-this.speed * Math.tan(this.steer - slip * 0.82 * amount * (this.driftAssist ? 1 : 0))) / this.dims.wheelbase, -1, 1);
       const limit = (mu * 11.5) / Math.max(planar, 8);
       dw += (clamp(ask, -limit, limit) - this.yawRate) * (this.driftAssist ? 5 : 2) * (1 - amount) ** 2 * dt;
       // The front tyres bite before the rears have taken a set; bleed off that first twitch at speed.
       const over = Math.abs(this.yawRate) - limit;
       if (this.driftAssist && over > 0) dw -= Math.sign(this.yawRate) * over * 18 * smoothstep(18, 38, planar) * (1 - amount) ** 2 * dt;
-      dw += this.slipAngle * -3.2 * (this.driftAssist ? 1 : 0.4) * (1 - amount) ** 2 * dt;
+      dw += slip * -3.2 * (this.driftAssist ? 1 : 0.4) * (1 - amount) ** 2 * dt;
     }
-    // Catch spins that the player cannot.
-    if (Math.abs(this.slipAngle) > 0.95 && planar > 5) dw -= this.yawRate * 2.5 * dt;
+    // A spin runs out of energy instead of going round for ever.
+    if (wide > 1.05 && planar > 5) dw -= this.yawRate * 0.9 * dt;
     if (dw) body.setAngvel({ x: w.x + this.up.x * dw, y: w.y + this.up.y * dw, z: w.z + this.up.z * dw }, true);
-
-    if (amount > 0.2 && input.throttle > 0.2 && this.speed > 5) {
-      // Sliding tyres scrub speed; feed some back so a held throttle carries the drift through the corner.
-      const angle = Math.min(Math.abs(this.slipAngle), 0.8);
-      const boost = spec.mass * mu * 11.5 * Math.sin(angle) * 0.42 * amount * input.throttle * clamp01((17 + spec.maxSpeed * 0.035 - planar) / 8);
-      tmp.copy(this.velocity).setY(0).normalize().multiplyScalar(boost);
-      body.addForce(tmp, true);
-    }
   }
 
   private antiRoll(l: number, r: number): void {

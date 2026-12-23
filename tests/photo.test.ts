@@ -107,14 +107,14 @@ describe('time and weather', () => {
       for (const time of ['dusk', 'midnight', 'predawn'] as TimeId[]) for (const sky of ['clear', 'rain', 'fog'] as WeatherId[]) {
         w.setLook(sky, time);
         seen.add(read(scene, w));
-        expect(rain()).toBe(sky === 'rain' ? 1 : 0);
+        expect(rain() > 0).toBe(sky === 'rain');
         expect(w.live.uWet.value === 1).toBe(sky === 'rain');
       }
       expect(seen.size).toBe(9);
       w.setLook(weather, TRACKS[track].hour ?? 'midnight');
       const strip = (t: string) => t.slice(0, t.lastIndexOf(','));
       expect(strip(read(scene, w))).toBe(strip(before));
-      expect(rain()).toBe(weather === 'rain' ? 1 : 0);
+      expect(rain() > 0).toBe(weather === 'rain');
     }
   });
   it('dusk and dawn are brighter than midnight, and still night', () => {

@@ -9,6 +9,26 @@ export type Difficulty = 'rookie' | 'pro' | 'legend';
 export type Quality = 'low' | 'medium' | 'high' | 'ultra';
 export type PerfPart = 'engine' | 'turbo' | 'gearbox' | 'suspension' | 'brakes' | 'tires' | 'nitro';
 
+/** How a car behaves once its rear has let go. */
+export interface DriftProfile {
+  /** Cornering force left in a slide, as a share of the tyres' full grip. Bends the path. */
+  driftGrip: number;
+  /** Side grip the rear axle keeps while sliding, 0..1. */
+  rearGrip: number;
+  /** Side grip of the front axle while sliding. */
+  frontGrip: number;
+  /** How hard the handbrake breaks the rear loose, and how much it slows the car. */
+  handbrake: number;
+  /** Angle held at full lock on the throttle, rad. */
+  angle: number;
+  /** How fast opposite lock closes the slide or swings it to the other side. */
+  countersteer: number;
+  /** Heaviness of the swing: high is slow to start and slow to stop. */
+  rotationResistance: number;
+  /** How fast grip returns after the handbrake is let go, 1/s. */
+  recovery: number;
+}
+
 /** Physics profile. Every number here is read by VehiclePhysics. */
 export interface VehicleSpec {
   mass: number;
@@ -25,8 +45,7 @@ export interface VehicleSpec {
   steeringSensitivity: number;
   /** Tyre friction coefficient on dry tarmac. */
   grip: number;
-  /** How willingly the rear lets go and how wide the held angle gets. */
-  driftFactor: number;
+  drift: DriftProfile;
   /** Natural frequency of the springs, Hz. */
   suspensionStiffness: number;
   rideHeight: number;
@@ -113,8 +132,40 @@ export interface RaceConfig {
   challenge?: string;
 }
 
+/** Player's own choice for one effect; 'auto' follows the quality preset. */
+export interface GraphicsSettings {
+  shadows: 'auto' | 'off' | 'low' | 'high';
+  bloom: 'auto' | 'off' | 'on';
+  reflections: 'auto' | 'off' | 'low' | 'high';
+  /** Falling leaves, mist, steam and other things in the air. */
+  ambient: 'auto' | 'off' | 'on';
+  rain: 'auto' | 'light' | 'medium' | 'dense';
+  particles: 'auto' | 'low' | 'medium' | 'high';
+  antialias: 'auto' | 'off' | '2x' | '4x';
+  /** Multiplies the preset's resolution. */
+  resolution: number;
+  /** Speed blur and lens effects. */
+  motion: 'auto' | 'off' | 'on';
+}
+
+export type KeyAction = 'gas' | 'brake' | 'left' | 'right' | 'hand' | 'nitro' | 'camera' | 'reset' | 'music';
+
 export interface GameSettings {
   quality: Quality;
+  graphics: GraphicsSettings;
+  showFps: boolean;
+  mute: boolean;
+  /** Key codes, one per action; the arrow keys always steer as well. */
+  keys: Record<KeyAction, string>;
+  steerSensitivity: number;
+  cameraSensitivity: number;
+  gamepad: boolean;
+  vibration: boolean;
+  units: 'kmh' | 'mph';
+  /** Track last played in the music player. */
+  song: string;
+  /** Music paused by the player. */
+  musicPaused: boolean;
   master: number;
   engine: number;
   sfx: number;

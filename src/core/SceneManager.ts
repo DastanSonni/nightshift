@@ -3,11 +3,11 @@ import {
   ShaderMaterial, SphereGeometry, Vector3, WebGLRenderer,
 } from 'three';
 import type { Texture } from 'three';
-import { QUALITY, type QualityProfile } from '../data/quality';
+import { AUTO_GRAPHICS, profileFor, type QualityProfile } from '../data/quality';
 import { PostFX } from '../fx/PostFX';
 import { WetReflection } from '../fx/WetReflection';
 import { renderScale } from './renderScale';
-import type { Quality } from './types';
+import type { GraphicsSettings, Quality } from './types';
 
 const EXPOSURE = 1.12;
 
@@ -21,6 +21,10 @@ export class SceneManager {
   readonly post: PostFX;
   scene = new Scene();
   quality: Quality = 'high';
+  private current = profileFor('high', AUTO_GRAPHICS);
+  private graphics = AUTO_GRAPHICS;
+  /** 0.5..1, lowered while the frame rate is short; see ResolutionGovernor. */
+  private squeeze = 1;
   private readonly envs = new Map<EnvironmentId, Texture>();
   private readonly mirrorPoint = new Vector3();
   private readonly mirrorNormal = new Vector3(0, 1, 0);
@@ -39,7 +43,24 @@ export class SceneManager {
     addEventListener('resize', () => this.applyQuality(this.quality));
   }
 
-  get profile(): QualityProfile { return QUALITY[this.quality]; }
+  get profile(): QualityProfile { return this.current; }
+  get resolution(): number { return this.squeeze; }
+
+  /** Take over the player's own graphics choices. Things built with a track, such as scenery, follow with the next race. */
+  setGraphics(g: GraphicsSettings): void {
+    this.graphics = { ...g };
+    this.applyQuality(this.quality);
+  }
+  setResolution(scale: number): void {
+    if (scale === this.squeeze) return;
+    this.squeeze = scale;
+    this.applyQuality(this.quality);
+  }
+  /** Name of the graphics chip, as far as the browser tells. */
+  get gpu(): string {
+    const gl = this.renderer.getContext(), ext = gl.getExtension('WEBGL_debug_renderer_info'), name = String(gl.getParameter(ext ? ext.UNMASKED_RENDERER_WEBGL : gl.RENDERER));
+    return (/ANGLE \([^,]+, ([^,(]+(?:\([^)]*\)[^,(]*)?)/.exec(name)?.[1] ?? name).replace(/ Direct3D.*$/, '').trim();
+  }
 
   setScene(scene: Scene): void {
     this.scene = scene;
@@ -48,8 +69,8 @@ export class SceneManager {
 
   applyQuality(q: Quality): void {
     this.quality = q;
-    const p = this.profile, w = Math.max(1, innerWidth), h = Math.max(1, innerHeight);
-    this.renderer.setPixelRatio(renderScale(p.pixelRatio, w, h, devicePixelRatio));
+    const p = (this.current = profileFor(q, this.graphics)), w = Math.max(1, innerWidth), h = Math.max(1, innerHeight);
+    this.renderer.setPixelRatio(renderScale(p.pixelRatio, w, h, devicePixelRatio) * this.squeeze);
     this.renderer.setSize(w, h, false);
     this.renderer.shadowMap.enabled = p.shadowSize > 0;
     this.camera.aspect = w / h;
@@ -57,7 +78,7 @@ export class SceneManager {
     this.camera.updateProjectionMatrix();
     const pr = this.renderer.getPixelRatio();
     this.mirror.configure(p.reflection, w * pr, h * pr);
-    this.post.configure(this.scene, this.camera, this.studio && this.canGrade ? { ...p, bloom: true, screenFx: true, msaa: Math.max(p.msaa, 2) } : p, w, h);
+    this.post.configure(this.studio && this.canGrade ? { ...p, bloom: true, screenFx: true, msaa: Math.max(p.msaa, 2) } : p, w, h);
   }
 
   /** Whether the effects have the buffers they draw into. */

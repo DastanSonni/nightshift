@@ -35,6 +35,10 @@ export function keepInTunnel(path: TrackPath, s: number, pos: Vector3): void {
 export class CameraController {
   mode: CameraMode = 'chase';
   shakeEnabled = true;
+  /** How quickly the view follows the car, 1 is normal. */
+  sensitivity = 1;
+  /** 0..1, settles in and out with the slide. */
+  private slide = 0;
   private yaw = 0;
   private roll = 0;
   private surge = 0;
@@ -94,7 +98,9 @@ export class CameraController {
     const boost = car.nitro.active ? 1 : 0;
     this.surge = damp(this.surge, clamp(physics.accelG, -1.3, 1.2) * 0.42 + boost * 0.55, 4.5, dt);
     this.shake = damp(this.shake, 0, 5, dt);
-    this.roll = damp(this.roll, clamp(physics.yawRate * speed * 0.0021, -0.075, 0.075), 4, dt);
+    this.slide = damp(this.slide, physics.grounded ? physics.driftAmount * smoothstep(6, 14, speed) : 0, 3.5, dt);
+    // Lean into the corner, and a little further into a slide.
+    this.roll = damp(this.roll, clamp(physics.yawRate * speed * 0.0021, -0.075, 0.075) + clamp(physics.slipAngle, -0.8, 0.8) * 0.055 * this.slide, 4, dt);
 
     if (car.physics.landing > 1.5) this.dipSpeed -= Math.min(car.physics.landing, 9) * 0.32;
     car.physics.landing = 0;
@@ -135,8 +141,8 @@ export class CameraController {
       // Follow the heading, leaning toward the direction of travel when the car is sideways.
       const travel = speed > 4 && physics.speed > 0 ? physics.slipAngle : 0;
       const want = heading - travel * r.swing * smoothstep(4, 12, speed);
-      this.yaw += turn(want - this.yaw) * (1 - Math.exp(-r.follow * dt));
-      const dist = r.distance + this.surge * 1.15 + k * 0.7;
+      this.yaw += turn(want - this.yaw) * (1 - Math.exp(-r.follow * this.sensitivity * dt));
+      const dist = r.distance + this.surge * 1.15 + k * 0.7 + this.slide * 0.45;
       this.pos.set(root.position.x + Math.sin(this.yaw) * dist, root.position.y + r.height - k * 0.28, root.position.z + Math.cos(this.yaw) * dist);
       this.lift = damp(this.lift, Math.max(0, groundY + 0.7 - this.pos.y), 9, dt);
       this.pos.y += this.lift + this.dip;
@@ -159,14 +165,14 @@ export class CameraController {
     if (!finished) this.camera.rotateZ(this.roll * (inside ? 0.4 : 1));
 
     if (this.shakeEnabled && !finished) {
-      const buzz = (0.0012 + boost * 0.003 + smoothstep(0.55, 1, k) * 0.0022) * (speed > 5 ? 1 : 0) + this.shake * 0.028, t = this.time;
+      const buzz = (0.0012 + boost * 0.003 + smoothstep(0.55, 1, k) * 0.0022 + this.slide * 0.0008) * (speed > 5 ? 1 : 0) + this.shake * 0.028, t = this.time;
       this.camera.rotateX((Math.sin(t * 47) + Math.sin(t * 71.3)) * buzz);
       this.camera.rotateY((Math.sin(t * 53.7 + 1) + Math.sin(t * 83.1)) * buzz);
       this.camera.position.y += Math.sin(t * 61) * this.shake * 0.05;
     }
 
     const base = finished ? 45 : inside ? (this.mode === 'cockpit' ? 72 : 70) : this.rig.fov;
-    this.fov = damp(this.fov, base + k * 15 + this.surge * 4 + boost * 6, 5, dt);
+    this.fov = damp(this.fov, base + k * 15 + this.surge * 4 + boost * 6 + this.slide * 3.5, 5, dt);
     // Portrait screens need a wider view to see the road at all.
     const fov = this.camera.aspect < 1 ? Math.min(100, this.fov * lerp(1.45, 1, this.camera.aspect)) : this.fov;
     if (Math.abs(fov - this.camera.fov) > 0.01) { this.camera.fov = fov; this.camera.updateProjectionMatrix(); }
