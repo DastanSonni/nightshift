@@ -1,7 +1,7 @@
 import { CARS } from '../data/cars';
 import { TRACKS } from '../data/tracks';
-import { clamp, rng } from '../core/math';
-import type { CarId, Controls, GameSettings, Personality, RaceConfig, VehicleSpec, WeatherId } from '../core/types';
+import { clamp, clamp01, loopDelta, rng, smoothstep } from '../core/math';
+import type { CarId, Controls, Difficulty, GameSettings, Personality, RaceConfig, VehicleSpec, WeatherId } from '../core/types';
 import { Terrain } from '../track/Terrain';
 import { TrackPath } from '../track/TrackPath';
 import { FIXED_DT, PhysicsWorld, type SolidBox } from '../vehicle/PhysicsWorld';
@@ -11,6 +11,13 @@ import { CollisionSystem } from './CollisionSystem';
 import { RaceManager, type Racer } from './RaceManager';
 
 export const WEATHER_GRIP: Record<WeatherId, number> = { clear: 1, fog: 0.95, rain: 0.8 };
+
+/** How far behind a rival may fall or run ahead of its true pace to keep the race close. */
+const CATCH_UP: Record<Difficulty, { ahead: number; behind: number }> = {
+  rookie: { ahead: 0.1, behind: 0.02 }, pro: { ahead: 0.07, behind: 0.04 }, legend: { ahead: 0.03, behind: 0.04 },
+};
+/** Nitro gained per second in a full slipstream. */
+const DRAFT_NITRO = 3;
 
 export interface RivalSetup { car: CarId; spec: VehicleSpec; name: string; personality: Personality }
 
@@ -50,7 +57,7 @@ export class Simulation {
     this.race.add(this.player, 'You', null);
     for (const r of rivals) {
       const v = new Vehicle(this.world, CARS[r.car], r.spec, false);
-      v.damage.mode = 'visual';
+      v.damage.mode = settings.damage;
       this.vehicles.push(v);
       this.race.add(v, r.name, r.personality);
       this.brains.set(v, new AIController(v, this.path, r.personality, config.difficulty, WEATHER_GRIP[config.weather], this.random));
@@ -58,6 +65,9 @@ export class Simulation {
     this.race.grid(config.mode === 'touge' ? 1 : Math.min(3, rivals.length));
     for (const v of this.vehicles) v.physics.mods.surfaceGrip = WEATHER_GRIP[config.weather];
   }
+
+  /** The driver of a rival, or undefined for a car the player controls. */
+  brainOf(v: Vehicle): AIController | undefined { return this.brains.get(v); }
 
   /** Hand the player's car to a driver: used after the finish line and by automated tests. */
   enableAutopilot(): void {
@@ -90,8 +100,9 @@ export class Simulation {
       }
       physics.mods.offroad = !path.def.flat && Math.abs(v.road.lat) > path.wall + 0.7;
       v.damage.apply(physics.mods);
+      physics.mods.draft = this.draftFor(v);
       const nitro = v.nitro.update(dt, v.controls.nitro && race.phase !== 'countdown');
-      if (!v.isPlayer) v.nitro.add(2.2 * dt);
+      if (race.phase === 'racing') v.nitro.add(DRAFT_NITRO * physics.mods.draft * dt);
       const wantNitro = v.controls.nitro;
       v.controls.nitro = nitro;
       physics.step(dt, v.controls);
@@ -105,17 +116,33 @@ export class Simulation {
     for (const v of this.vehicles) {
       v.scrape = Math.max(0, v.scrape - dt);
       if (v.ghost > 0 && (v.ghost -= dt) <= 0) this.collisions.setGhost(v, false);
-      if (!v.isPlayer || race.phase !== 'racing') continue;
+      if (race.phase !== 'racing') continue;
       v.drift.update(dt, v.physics, this.collisions.wallGap(v));
       if (v.drift.gained) v.nitro.add(v.drift.gained * 0.018);
+      if (!v.isPlayer) v.drift.events.length = 0;
     }
   }
 
   /** Rivals ahead ease off a little and rivals behind push, so the pack stays together. */
   private pace(r: Racer): number {
     if (r.vehicle === this.player) return 1;
-    const lead = r.progress - this.race.player.progress;
-    return 1 - clamp(lead / 260, -1, 1) * (lead > 0 ? 0.09 : 0.06);
+    const lead = r.progress - this.race.player.progress, { ahead, behind } = CATCH_UP[this.config.difficulty];
+    return 1 - clamp(lead / 260, -1, 1) * (lead > 0 ? ahead : behind);
+  }
+
+  /** Slipstream: strongest a car length or two behind, gone when out of line or slow. */
+  private draftFor(v: Vehicle): number {
+    const speed = v.physics.planarSpeed;
+    if (speed < 18 || v.road.index < 0) return 0;
+    let best = 0;
+    for (const other of this.vehicles) {
+      if (other === v || other.road.index < 0 || other.physics.planarSpeed < 15) continue;
+      const gap = loopDelta(other.road.s, v.road.s, this.path.length);
+      if (gap < 4 || gap > 30) continue;
+      const inLine = 1 - smoothstep(0.9, 2.1, Math.abs(other.road.lat - v.road.lat));
+      best = Math.max(best, inLine * (1 - smoothstep(12, 30, gap)));
+    }
+    return clamp01(best) * smoothstep(18, 32, speed);
   }
 
   /** Put cars back on the road when they are lost, flipped, or stuck. */

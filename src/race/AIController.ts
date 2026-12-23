@@ -16,13 +16,23 @@ interface Traits {
   errors: number;
   /** Chance of sliding a suitable corner. */
   slide: number;
+  /** Seconds a slide is held once started. */
+  hold: number;
+  /** How much a car on its tail adds to the mistakes, 0 is unshakeable. */
+  nerves: number;
+  /** Extra corner speed dared while attacking the car ahead. */
+  dive: number;
+  /** Willingness to sit in a slipstream before pulling out. */
+  tow: number;
+  /** Nitro level above which it is spent on a straight. */
+  save: number;
 }
 
 export const TRAITS: Record<Personality, Traits> = {
-  aggressive: { corner: 0.98, braking: 0.95, passGap: 2.35, block: 0.45, errors: 3, slide: 0.1 },
-  balanced: { corner: 0.95, braking: 0.85, passGap: 2.8, block: 0.1, errors: 1.6, slide: 0 },
-  defensive: { corner: 0.92, braking: 0.76, passGap: 3.1, block: 0.95, errors: 1, slide: 0 },
-  drifter: { corner: 0.95, braking: 0.84, passGap: 2.8, block: 0.1, errors: 2, slide: 0.85 },
+  aggressive: { corner: 0.98, braking: 0.95, passGap: 2.35, block: 0.45, errors: 2.6, slide: 0.1, hold: 0.28, nerves: 0.8, dive: 0.035, tow: 0.5, save: 0.25 },
+  balanced: { corner: 0.95, braking: 0.85, passGap: 2.8, block: 0.1, errors: 1.4, slide: 0, hold: 0, nerves: 1.2, dive: 0.01, tow: 1, save: 0.45 },
+  defensive: { corner: 0.92, braking: 0.76, passGap: 3.1, block: 0.95, errors: 0.9, slide: 0, hold: 0, nerves: 0.4, dive: 0, tow: 0.7, save: 0.6 },
+  drifter: { corner: 0.96, braking: 0.86, passGap: 2.8, block: 0.1, errors: 1.8, slide: 0.95, hold: 0.95, nerves: 1, dive: 0.015, tow: 0.4, save: 0.3 },
 };
 
 /** `corner` scales the grip used, `straight` the top speed reached and `gas` how hard the throttle is pressed. */
@@ -31,6 +41,9 @@ const SKILL: Record<Difficulty, { corner: number; straight: number; gas: number 
   pro: { corner: 0.95, straight: 1, gas: 1 },
   legend: { corner: 1.1, straight: 1, gas: 1 },
 };
+
+/** Distance kept between the centres of two cars side by side, m. */
+const SIDE_ROOM = 2.6;
 
 /** Drives through the same Controls the player uses; it gets no physics of its own. */
 export class AIController {
@@ -44,6 +57,16 @@ export class AIController {
   private wobble = 0;
   private slideTimer = 0;
   private cornerSeen = -1;
+  private slideSide = 0;
+  /** 0..1, builds while someone sits on the rear bumper. */
+  pressure = 0;
+  /** The car this one is trying to get past, if it is close enough to matter. */
+  private attacking = false;
+  /** Lateral room left by the cars alongside, m. */
+  private left = -Infinity;
+  private right = Infinity;
+  /** Someone is close enough that a slide would collect them. */
+  private crowded = false;
   private readonly aim = { x: 0, y: 0, z: 0 };
 
   constructor(
@@ -81,39 +104,21 @@ export class AIController {
    */
   update(dt: number, others: Vehicle[], pace: number): void {
     const { car, path, traits } = this, { physics, controls, road } = car;
-    const L = path.length, v = Math.max(physics.planarSpeed, 0), half = path.halfWidth - car.def.dims.width / 2 - 0.35;
+    const v = Math.max(physics.planarSpeed, 0), half = path.halfWidth - car.def.dims.width / 2 - 0.35;
     this.wobble += dt;
 
     if (this.mistake > 0) this.mistake -= dt;
-    else if (this.random() < (traits.errors / 60) * dt && v > 15) this.mistake = 0.5 + this.random() * 0.7;
+    else if (this.random() < (traits.errors / 60) * (1 + 2.5 * this.pressure * traits.nerves) * dt && v > 15) this.mistake = 0.5 + this.random() * 0.7;
 
-    // Traffic: pick a side to pass on, or move over to defend.
-    let shift = 0, follow = Infinity;
-    const lineLat = path.raceLine[path.indexAt(road.s + v * 0.4)];
-    for (const other of others) {
-      if (other === car || other.road.index < 0) continue;
-      const gap = loopDelta(other.road.s, road.s, L);
-      const latGap = other.road.lat - road.lat;
-      const closing = v - other.physics.planarSpeed;
-      if (gap > 0 && gap < 9 + Math.max(closing, 0) * 1.6 && Math.abs(other.road.lat - (lineLat + this.offset)) < traits.passGap) {
-        const roomRight = half - other.road.lat, roomLeft = half + other.road.lat;
-        const side = Math.abs(latGap) > 1.1 ? -Math.sign(latGap) : roomRight > roomLeft ? 1 : -1;
-        const goal = clamp(other.road.lat + side * traits.passGap, -half, half);
-        shift = goal - lineLat;
-        if (gap < 7 && Math.abs(latGap) < 1.7) follow = Math.min(follow, other.physics.planarSpeed + (gap - 4.6) * 0.9);
-      } else if (Math.abs(gap) < 5 && Math.abs(latGap) < 2.6) {
-        shift = clamp(road.lat - Math.sign(latGap || 1) * 1.4, -half, half) - lineLat;
-      } else if (gap < -5 && gap > -22 && closing < 4 && shift === 0) {
-        shift = (other.road.lat - lineLat) * traits.block * 0.7;
-      }
-    }
+    const { shift, follow, chased } = this.readTraffic(v, half, others);
+    this.pressure = damp(this.pressure, chased ? 1 : 0, chased ? 0.5 : 0.8, dt);
     this.offset = damp(this.offset, shift, shift === 0 ? 0.9 : 2.4, dt);
 
     // Steering: chase a point ahead on the chosen line.
     const look = clamp(4.5 + v * 0.36, 6, 32);
     const at = path.indexAt(road.s + look);
     const drift = Math.sin(this.wobble * 0.7) * 0.25 + (this.mistake > 0 ? Math.sin(this.wobble * 5) * 1.1 : 0);
-    path.pointAt(road.s + look, clamp(path.raceLine[at] + this.offset + drift, -half, half), this.aim);
+    path.pointAt(road.s + look, this.inRoom(path.raceLine[at] + this.offset + drift, half), this.aim);
     const dx = this.aim.x - physics.position.x, dz = this.aim.z - physics.position.z;
     const f = dx * physics.forward.x + dz * physics.forward.z, r = dx * physics.right.x + dz * physics.right.z;
     // While sliding, aim with the direction of travel, not the nose.
@@ -128,31 +133,91 @@ export class AIController {
     let target = this.speedPlan[path.indexAt(road.s + 1 + v * 0.14)] * pace;
     if (this.mistake > 0) target *= 1.07;
     if (Math.abs(this.offset) > 2) target *= 0.97;
+    if (this.attacking) target *= 1 + traits.dive;
     target = Math.min(target, Math.max(follow, 5));
     if (Math.abs(road.lat) > path.halfWidth) target = Math.min(target, 20);
     const error = target - v;
     controls.throttle = error > 0 ? Math.min(this.gas, 0.35 + error * 0.4) : 0;
     controls.brake = error < -0.8 ? clamp01(-error * 0.28) : 0;
 
-    // Specialists flick the car into medium corners.
+    // Specialists flick the car into medium corners and hold the angle on the throttle.
     const ahead = path.indexAt(road.s + v * 0.55), k = path.curvature[ahead];
     controls.handbrake = false;
-    if (Math.abs(k) > 0.018 && v > 14 && v < 34 && this.cornerSeen < 0) {
-      this.cornerSeen = 1.8;
-      if (this.random() < traits.slide && physics.mods.surfaceGrip > 0.7) this.slideTimer = 0.28;
-    }
     this.cornerSeen -= dt;
+    if (Math.abs(k) > 0.016 && v > 13 && v < 36 && this.cornerSeen < 0) {
+      this.cornerSeen = 1.8;
+      const room = Math.abs(road.lat) < half - 0.6;
+      if (room && !this.crowded && this.random() < traits.slide && physics.mods.surfaceGrip > 0.7) {
+        this.slideTimer = traits.hold;
+        this.slideSide = Math.sign(k);
+      }
+    }
     if (this.slideTimer > 0) {
       this.slideTimer -= dt;
-      controls.handbrake = true;
-      controls.steer = clamp(Math.sign(k), -1, 1);
-      controls.throttle = 1;
-      controls.brake = 0;
+      const kick = this.slideTimer > traits.hold - 0.26;
+      // Out of road on the outside, or the corner is over: straighten up.
+      const outward = -(road.lat + (physics.velocity.x * -path.tz[road.index] + physics.velocity.z * path.tx[road.index]) * 0.35) * this.slideSide;
+      const running = this.crowded || !kick && (outward > half - 2 || path.curvature[path.indexAt(road.s + v * 0.4)] * this.slideSide < 0.006);
+      if (running) this.slideTimer = 0;
+      else {
+        controls.handbrake = kick;
+        controls.steer = kick ? this.slideSide : clamp(controls.steer + this.slideSide * 0.3, -1, 1);
+        controls.throttle = 1;
+        controls.brake = 0;
+      }
     }
     if (physics.driftAmount > 0.3 && this.slideTimer <= 0) controls.throttle = Math.max(controls.throttle, 0.4);
 
     // Nitro on anything straight enough.
     const straight = Math.abs(path.lineCurvature[wrap(at + 14, path.count)]) < 0.004 && Math.abs(controls.steer) < 0.35;
-    controls.nitro = straight && error > 6 && (car.nitro.active ? car.nitro.level > 0.05 : car.nitro.level > 0.45);
+    const useful = error > (this.attacking || this.pressure > 0.5 ? 2 : 6), save = this.attacking || this.pressure > 0.5 ? traits.save * 0.6 : traits.save;
+    controls.nitro = straight && useful && (car.nitro.active ? car.nitro.level > 0.05 : car.nitro.level > save);
+  }
+
+  /** Clamp a lateral position to the road and to the gap between the cars alongside. */
+  private inRoom(lat: number, half: number): number {
+    const { left, right } = this;
+    return clamp(left > right ? (left + right) / 2 : clamp(lat, left, right), -half, half);
+  }
+
+  /**
+   * Look at the cars around and decide where to be on the road.
+   * `shift` is the offset from the racing line, `follow` a speed limit from the car right ahead.
+   */
+  private readTraffic(v: number, half: number, others: Vehicle[]): { shift: number; follow: number; chased: boolean } {
+    const { car, path, traits } = this, { road } = car, L = path.length;
+    const lineLat = path.raceLine[path.indexAt(road.s + v * 0.4)];
+    const onStraight = Math.abs(path.curvature[path.indexAt(road.s + v * 0.8)]) < 0.004;
+    let shift = 0, follow = Infinity, chased = false, nearest = Infinity;
+    this.attacking = this.crowded = false;
+    this.left = -Infinity;
+    this.right = Infinity;
+    for (const other of others) {
+      if (other === car || other.road.index < 0) continue;
+      const gap = loopDelta(other.road.s, road.s, L), latGap = other.road.lat - road.lat, closing = v - other.physics.planarSpeed;
+      if (gap > 4 && gap < 22 && closing > -3 && Math.abs(latGap) > 1.6) this.attacking = true;
+      if (gap < -3.5 && gap > -14 && closing < 3) chased = true;
+      const reach = 9 + Math.max(closing, 0) * 1.6;
+      if (Math.abs(gap) < 9) this.crowded = true;
+      if (Math.abs(gap) < 5.5 && Math.abs(latGap) < 5) {
+        // Side by side: the space beyond this car is taken, whatever the plan was.
+        if (latGap > 0) this.right = Math.min(this.right, other.road.lat - SIDE_ROOM);
+        else this.left = Math.max(this.left, other.road.lat + SIDE_ROOM);
+      } else if (gap > 0 && gap < reach && gap < nearest && Math.abs(other.road.lat - (lineLat + this.offset)) < traits.passGap) {
+        nearest = gap;
+        const roomRight = half - other.road.lat, roomLeft = half + other.road.lat;
+        const side = Math.abs(latGap) > 1.1 ? -Math.sign(latGap) : roomRight > roomLeft ? 1 : -1;
+        shift = clamp(other.road.lat + side * traits.passGap, -half, half) - lineLat;
+      } else if (onStraight && gap >= reach && gap < 26 && gap < nearest && closing > -4 && closing < 5) {
+        // Tuck in behind for the tow; the branch above pulls out once it has closed up.
+        nearest = gap;
+        shift = (other.road.lat - lineLat) * traits.tow;
+      } else if (gap < -7 && gap > -22 && Math.abs(closing) < 4 && nearest === Infinity && shift === 0) {
+        shift = (other.road.lat - lineLat) * traits.block * 0.7;
+      }
+      // Never close in faster than the gap allows, or the car ahead braking means a shunt.
+      if (gap > 0 && gap < 28 && Math.abs(latGap) < 2) follow = Math.min(follow, other.physics.planarSpeed + (gap - 6.5) * (gap < 6.5 ? 1.6 : 0.75));
+    }
+    return { shift, follow, chased };
   }
 }

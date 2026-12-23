@@ -70,7 +70,7 @@ export class Hud {
     const map = this.buildMap(config.track);
     const damage = svg(`<svg viewBox="0 0 40 72" class="damage" aria-hidden="true"><path class="front" d="M8 18Q9 5 20 5T32 18Z"/><path class="rear" d="M8 55H32Q32 67 20 67T8 55Z"/><rect class="left" x="7" y="21" width="9" height="31"/><rect class="right" x="24" y="21" width="9" height="31"/></svg>`);
     for (const z of ['front', 'rear', 'left', 'right']) this.zones[z] = damage.querySelector(`.${z}`)!;
-    this.el = h('div', { class: `hud mode-${mode}` }, left, right, this.drift, this.center, this.toast, h('div', { class: 'hud-map' }, map, damage), gauge, t('warning', 'warning'));
+    this.el = h('div', { class: `hud mode-${mode}` }, left, right, this.drift, this.center, this.toast, h('div', { class: 'hud-map' }, map, damage), gauge, t('warning', 'warning'), t('draft', 'draft'));
     if (input.touchDevice) this.el.append(this.touchPad(input, onPause));
     this.el.append(h('button', { class: 'pause-button', 'aria-label': 'Pause', onclick: onPause }, svg('<svg viewBox="0 0 24 24"><path d="M7 5v14M17 5v14"/></svg>') as unknown as Node));
   }
@@ -178,6 +178,7 @@ export class Hud {
       this.zones[z].style.fill = k < 0.05 ? '' : `rgb(255 ${Math.round(190 - 150 * smoothstep(0.1, 0.8, k))} 70)`;
     }
     this.set('warning', race.wrongWay ? 'Wrong way' : me.offCourse > 0.6 && config.mode !== 'freeroam' ? 'Off the course' : '');
+    this.set('draft', p.mods.draft > 0.35 ? 'Slipstream' : '');
     if (this.toastTimer > 0 && (this.toastTimer -= dt) <= 0) this.toast.classList.remove('show');
   }
 }

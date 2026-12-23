@@ -225,6 +225,7 @@ legend { padding: 0; margin-bottom: 9px; color: var(--mute); }
 @keyframes slam { 0% { transform: scale(1.7); opacity: 0; } 16% { transform: scale(1); opacity: 1; } 72% { opacity: 1; } 100% { opacity: 0; transform: scale(0.94); } }
 .hud-toast { position: absolute; top: 34%; left: 50%; transform: translate(-50%, 10px); opacity: 0; transition: 0.18s; font: 700 clamp(1.5rem, 4vh, 2.3rem)/1 var(--display); white-space: nowrap; } .hud-toast.plain { background: none; padding: 0; } .hud-toast.show { opacity: 1; transform: translate(-50%, 0); } .hud-toast.good { color: var(--mint); } .hud-toast.bad { color: #ff7d88; }
 .warning { position: absolute; top: 44%; left: 50%; transform: translateX(-50%); font: 800 2.6rem/1 var(--display); color: var(--tail); }
+.draft { position: absolute; bottom: 9%; left: 50%; transform: translateX(-50%); font: 700 clamp(1.2rem, 3vh, 1.7rem)/1 var(--display); color: var(--mint); }
 
 /* Touch */
 .touch { position: absolute; inset: 0; } .pad { position: static; pointer-events: auto; touch-action: none; width: 74px; height: 74px; border-radius: 50%; background: rgb(10 15 34 / 0.55); border: 2px solid rgb(238 241 255 / 0.38); text-align: center; font-weight: 700; } .pad.held { background: var(--sodium); color: #1a0d00; } .pad svg { width: 38px; fill: none; stroke: currentColor; stroke-width: 3; vertical-align: middle; }

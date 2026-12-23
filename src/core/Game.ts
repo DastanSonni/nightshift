@@ -134,9 +134,9 @@ export class Game implements GameApi {
       if (s.quality !== this.stage.quality) this.stage.applyQuality(s.quality);
     }
     if (this.session) {
-      const { player } = this.session.sim;
+      const { player, vehicles } = this.session.sim;
       player.physics.driftAssist = s.driftAssist;
-      player.damage.mode = s.damage;
+      for (const v of vehicles) v.damage.mode = s.damage;
     }
   }
 

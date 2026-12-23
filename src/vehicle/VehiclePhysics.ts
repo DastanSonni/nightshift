@@ -30,9 +30,11 @@ export interface VehicleModifiers {
   grip: number;
   /** Constant steering pull from bent suspension, -1..1. */
   pull: number;
+  /** 0..1, how deep the car sits in another car's slipstream. */
+  draft: number;
 }
 
-export const defaultModifiers = (): VehicleModifiers => ({ surfaceGrip: 1, offroad: false, power: 1, steering: 1, grip: 1, pull: 0 });
+export const defaultModifiers = (): VehicleModifiers => ({ surfaceGrip: 1, offroad: false, power: 1, steering: 1, grip: 1, pull: 0, draft: 0 });
 
 const STATIC_SPRING = 0.25;
 const RAY_LIFT = 0.5;
@@ -332,7 +334,7 @@ export class VehiclePhysics {
     // A sliding car turns most of its power into smoke.
     force *= 1 - 0.55 * this.driftAmount * smoothstep(12, 26, v);
     if (this.nitroActive) force = force * (1 + 0.45 * spec.nitroPower) + spec.mass * 1.3 * spec.nitroPower;
-    const top = this.gear > 0 ? (spec.maxSpeed / 3.6) * (this.nitroActive ? 1 + 0.1 * spec.nitroPower : 1) : MAX_REVERSE;
+    const top = this.gear > 0 ? (spec.maxSpeed / 3.6) * (this.nitroActive ? 1 + 0.1 * spec.nitroPower : 1) * (1 + 0.06 * mods.draft) : MAX_REVERSE;
     force *= clamp01((top * 1.02 - v) / (top * 0.06));
     if (throttle < 0.05 && v > 1) force = -Math.sign(this.speed) * spec.mass * 0.75;
     else force *= this.gear > 0 ? 1 : -0.7;
@@ -426,7 +428,7 @@ export class VehiclePhysics {
   private applyAero(contacts: number, f: Vector3): void {
     const { spec, body } = this, v = this.velocity.length(), top = spec.maxSpeed / 3.6;
     const drag = (spec.enginePower * 1000 * spec.acceleration * 0.8) / (top * top * top);
-    f.copy(this.velocity).multiplyScalar(-drag * v);
+    f.copy(this.velocity).multiplyScalar(-drag * v * (1 - 0.45 * this.mods.draft));
     if (contacts > 0) f.addScaledVector(this.up, -spec.mass * 3.2 * Math.min(1, (v / 75) ** 2));
     body.addForce(f, true);
   }

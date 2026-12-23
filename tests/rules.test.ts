@@ -151,7 +151,7 @@ it('nitro drains, runs dry, and needs the button released', () => {
 });
 
 it('damage lands on the side that was hit and weakens the car', () => {
-  const d = new DamageSystem(2.2, 0.9), mods = { power: 1, steering: 1, grip: 1, pull: 0, surfaceGrip: 1, offroad: false };
+  const d = new DamageSystem(2.2, 0.9), mods = { power: 1, steering: 1, grip: 1, pull: 0, draft: 0, surfaceGrip: 1, offroad: false };
   d.hit(new Vector3(0, 0.4, -2.2), 18);
   expect(d.front).toBeGreaterThan(0.2); expect(d.rear).toBe(0);
   d.hit(new Vector3(0.9, 0.4, 0), 18);
