@@ -111,7 +111,7 @@ export function roadMaterial(def: TrackDef, length: number, mirror: WetReflectio
             vec2 d = vec2(along - k * uRoad.z, lat - side * (uRoad.x - 1.6));
             pool += uLamp / (1. + dot(d, d) * .035 + pow(dot(d, d) * .009, 2.));
           }
-          outgoingLight += diffuseColor.rgb * pool * 2.3 * (1. - tunnel);
+          outgoingLight += diffuseColor.rgb * pool * ${def.id === 'industrial' ? '3.4' : '2.3'} * (1. - tunnel);
         }
         outgoingLight += diffuseColor.rgb * tunnel * vec3(1.1, .84, .53) * (1.05 + .4 * cos(along * .785));
         ` : 'outgoingLight += diffuseColor.rgb * uLamp * .4;'}
@@ -127,7 +127,7 @@ export function roadMaterial(def: TrackDef, length: number, mirror: WetReflectio
         outgoingLight = min(outgoingLight, vec3(1.8));
         #include <opaque_fragment>`);
   };
-  m.customProgramCacheKey = () => `road-${kind}-${def.flat}`;
+  m.customProgramCacheKey = () => `road-${kind}-${def.id}`;
   return m;
 }
 
@@ -162,7 +162,7 @@ export function buildingMaterial(style: 'city' | 'shed'): MeshStandardMaterial {
         vec3 tone = mix(vec3(1., .72, .42), vec3(.72, .86, 1.), step(.55, h2(vec2(vLook.w * 7., id.y * .37))));
         float far = smoothstep(.45, 1.4, aa);
         diffuseColor.rgb = mix(diffuseColor.rgb, vec3(.015, .02, .03), win * (1. - far));
-        lit += tone * mix(win * on * (.35 + .9 * h2(id * 1.7 + 3.)), .1 * wall * step(4.6, f.y), far);
+        lit += tone * mix(win * on * (.35 + .9 * h2(id * 1.7 + 3.)), .16 * wall * step(4.6, f.y), far);
         // Street level: shutters, or a bright shopfront.
         float bay = 5.2, sid = floor(f.x / bay), sx = fract(f.x / bay), open = step(.42, h2(vec2(sid, vLook.w * 53.)));
         float front = wall * step(f.y, 3.3) * step(.35, f.y) * smoothstep(.04, .06, sx) * smoothstep(.96, .94, sx);
@@ -181,7 +181,7 @@ export function buildingMaterial(style: 'city' | 'shed'): MeshStandardMaterial {
         float strip = wall * step(vSize.y - 2.4, f.y) * step(f.y, vSize.y - 1.2) * step(.08, fract(f.x / 1.6));
         lit += strip * vec3(1., .66, .3) * step(.5, vLook.z) * (.25 + .5 * h2(vec2(floor(f.x / 1.6), vLook.x)));
         lit += wall * vec3(1., .6, .25) * .9 * smoothstep(2.6, 0., length(vec2((sx - .5) * bay, f.y - 5.2))) * step(.45, h2(vec2(sid, vLook.w * 31.))) * .35;`}`)
-      .replace('#include <emissivemap_fragment>', '#include <emissivemap_fragment>\ntotalEmissiveRadiance += lit * vLook.y * 1.1 + lit * .35;');
+      .replace('#include <emissivemap_fragment>', '#include <emissivemap_fragment>\ntotalEmissiveRadiance += lit * (vLook.y * .55 + .22);');
   };
   m.customProgramCacheKey = () => `building-${style}`;
   return m;

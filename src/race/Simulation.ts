@@ -135,7 +135,7 @@ export class Simulation {
     const v = r.vehicle, p = { x: 0, y: 0, z: 0 };
     if (this.race.phase === 'countdown') return;
     const s = this.config.mode === 'freeroam' ? v.road.s : r.progress - 3;
-    const lat = clamp(v.road.lat, -this.path.halfWidth * 0.4, this.path.halfWidth * 0.4);
+    const lat = clamp(v.road.lat, -this.path.halfWidth * 0.3, this.path.halfWidth * 0.3);
     this.path.pointAt(s, lat, p);
     v.physics.teleport(p.x, p.y + 0.15, p.z, this.path.headingAt(s), 4);
     this.path.project(p.x, p.z, -1, v.road);

@@ -1,0 +1,406 @@
+import { Vector3 } from 'three';
+import { AudioManager } from '../audio/AudioManager';
+import { VehicleAudio } from '../audio/VehicleAudio';
+import { CARS } from '../data/cars';
+import { defaultVisual, BODY_COLORS, NEON_COLORS } from '../data/parts';
+import { TRACKS } from '../data/tracks';
+import { VehicleEffects } from '../fx/VehicleEffects';
+import { GarageScene } from '../garage/GarageScene';
+import { ProgressionSystem, type RaceResult } from '../garage/ProgressionSystem';
+import { tunedSpec } from '../garage/TuningSystem';
+import { Simulation, type RivalSetup } from '../race/Simulation';
+import { LoadedTrack } from '../track/TrackManager';
+import { Hud } from '../ui/Hud';
+import * as screens from '../ui/screens';
+import type { GameApi, ScreenId } from '../ui/screens';
+import { UIManager, type Screen } from '../ui/UIManager';
+import { initPhysics } from '../vehicle/PhysicsWorld';
+import type { Vehicle } from '../vehicle/Vehicle';
+import { VehicleModel } from '../vehicle/VehicleModel';
+import { CAMERA_NAMES, CameraController } from './CameraController';
+import { InputManager } from './InputManager';
+import { clamp, clamp01, damp, rng } from './math';
+import { SaveManager } from './SaveManager';
+import { SceneManager } from './SceneManager';
+import type { CarId, CarSetup, Difficulty, Personality, Quality, RaceConfig, VisualTuning } from './types';
+
+export type GameState = 'menu' | 'garage' | 'loading' | 'countdown' | 'racing' | 'paused' | 'finished' | 'gameover';
+
+interface Session {
+  config: RaceConfig;
+  sim: Simulation;
+  hud: Hud;
+  models: VehicleModel[];
+  sounds: VehicleAudio[];
+  effects: VehicleEffects;
+  settled: boolean;
+  /** Seconds since the race ended. */
+  after: number;
+}
+
+const RIVALS: { name: string; personality: Personality }[] = [
+  { name: 'Ren', personality: 'aggressive' }, { name: 'Mika', personality: 'balanced' }, { name: 'Sora', personality: 'drifter' },
+  { name: 'Goro', personality: 'defensive' }, { name: 'Yui', personality: 'aggressive' }, { name: 'Dante', personality: 'balanced' },
+];
+/** Cars that make a fair fight for each of the player's cars. */
+const FIELD: Record<CarId, CarId[]> = { hachi: ['hachi', 'kaze'], kaze: ['kaze', 'hachi', 'brute'], brute: ['brute', 'kaze', 'vanta'], vanta: ['vanta', 'brute'] };
+const STAGE_OFFSET: Record<Difficulty, number> = { rookie: -1, pro: 0, legend: 1 };
+const QUALITY_ORDER: Quality[] = ['low', 'medium', 'high', 'ultra'];
+const nextFrame = () => new Promise<void>((r) => requestAnimationFrame(() => setTimeout(r, 0)));
+
+/** Top level: owns every system and moves the game between its states. */
+export class Game implements GameApi {
+  state: GameState = 'menu';
+  session: Session | null = null;
+  readonly stage: SceneManager;
+  readonly input = new InputManager();
+  readonly progress: ProgressionSystem;
+  private readonly store: SaveManager;
+  private readonly audio = new AudioManager();
+  private readonly ui: UIManager;
+  private readonly camera: CameraController;
+  private garageScene!: GarageScene;
+  private track: { key: string; world: LoadedTrack } | null = null;
+  private screen: ScreenId = 'main';
+  private last = 0;
+  private time = 0;
+  private slow = 0;
+  private hitFx = 0;
+  private readonly v = new Vector3();
+  private readonly n = new Vector3();
+
+  constructor(canvas: HTMLCanvasElement, uiRoot: HTMLElement) {
+    this.store = new SaveManager(localStorage, this.input.touchDevice);
+    this.progress = new ProgressionSystem(this.store);
+    this.stage = new SceneManager(canvas);
+    this.stage.quality = this.save.settings.quality;
+    this.camera = new CameraController(this.stage.camera);
+    this.ui = new UIManager(uiRoot, this.audio);
+    this.input.onAction = (a) => {
+      if (a === 'pause') { if (this.state === 'racing' || this.state === 'countdown') this.pause(); }
+      else if (this.state === 'racing' && this.session) {
+        if (a === 'camera') { this.save.camera = this.camera.cycle(); this.persist(); this.session.hud.notify(`${CAMERA_NAMES[this.camera.mode]} camera`); }
+        else this.session.sim.reset(this.session.sim.race.player);
+      }
+    };
+    this.input.onMenu = (m) => (m === 'accept' ? this.ui.accept() : m === 'back' ? this.ui.back() : this.ui.navigate(m));
+    this.bindOrbit(canvas);
+    addEventListener('blur', () => { if (this.state === 'racing') this.pause(); });
+  }
+
+  get save() { return this.store.data; }
+
+  async init(): Promise<void> {
+    await Promise.all([initPhysics(), document.fonts.load('800 40px "Saira Extra Condensed"'), document.fonts.load('italic 900 40px "Overpass Variable"')]);
+    this.garageScene = new GarageScene(this.stage);
+    this.settingsChanged();
+    this.camera.setMode(this.save.camera);
+    this.enterMenu('main');
+    this.last = performance.now();
+    this.stage.renderer.setAnimationLoop((t) => this.frame(t));
+  }
+
+  private bindOrbit(canvas: HTMLCanvasElement): void {
+    let from: { x: number; y: number } | null = null;
+    canvas.addEventListener('pointerdown', (e) => { from = { x: e.clientX, y: e.clientY }; canvas.setPointerCapture(e.pointerId); });
+    canvas.addEventListener('pointermove', (e) => {
+      if (!from || this.session) return;
+      this.garageScene.rotate(-(e.clientX - from.x), e.clientY - from.y);
+      from = { x: e.clientX, y: e.clientY };
+    });
+    for (const n of ['pointerup', 'pointercancel']) canvas.addEventListener(n, () => { from = null; });
+  }
+
+  // --- GameApi: what the menus can do -----------------------------------------------------------
+
+  persist(): void { this.store.save(); }
+  toast(text: string): void { this.ui.toast(text); }
+  sound(kind: 'pick' | 'deny' | 'buy'): void { if (kind === 'pick') this.audio.uiPick(); else if (kind === 'deny') this.audio.uiDeny(); else this.audio.purchase(); }
+  previewCar(id: CarId): void { this.garageScene.show(id, this.save.setups[id].visual); }
+  previewVisual(v: VisualTuning | null): void { this.garageScene.show(this.save.car, v ?? this.save.setups[this.save.car].visual); }
+
+  settingsChanged(): void {
+    const s = this.save.settings;
+    this.audio.apply(s);
+    if (this.state === 'paused') this.audio.duck(true);
+    this.camera.shakeEnabled = s.cameraShake;
+    if (s.quality !== this.stage.quality) this.stage.applyQuality(s.quality);
+    if (this.session) {
+      const { player } = this.session.sim;
+      player.physics.driftAssist = s.driftAssist;
+      player.damage.mode = s.damage;
+    }
+  }
+
+  resetProgress(): void {
+    this.store.reset();
+    this.previewCar(this.save.car);
+    this.toast('Progress erased');
+    this.go('main');
+  }
+
+  private build(id: ScreenId): Screen {
+    if (id === 'settings') return screens.settings(this, () => (this.session ? this.showPause() : this.go('main')), !!this.session);
+    return { main: screens.mainMenu, setup: screens.setup, tracks: screens.tracks, cars: screens.cars, garage: screens.garage, career: screens.career }[id](this);
+  }
+
+  go(id: ScreenId): void {
+    this.screen = id;
+    if (!this.session) {
+      this.state = id === 'garage' || id === 'cars' ? 'garage' : 'menu';
+      this.garageScene.setView(id === 'garage' ? 'tune' : id === 'cars' ? 'select' : 'menu');
+    }
+    this.ui.show(this.build(id));
+  }
+  redraw(): void { this.ui.refresh(this.build(this.screen)); }
+
+  private enterMenu(id: ScreenId): void {
+    this.input.driving = false;
+    this.input.release();
+    this.audio.duck(false);
+    this.audio.setTunnel(false);
+    this.audio.music.play('menu');
+    this.stage.post.level.speed = this.stage.post.level.nitro = this.stage.post.level.hit = 0;
+    this.stage.setScene(this.garageScene.scene);
+    this.previewCar(this.save.car);
+    this.go(id);
+  }
+
+  // --- Race lifecycle ---------------------------------------------------------------------------
+
+  start(config: RaceConfig): void { void this.load({ ...config }); }
+
+  private async load(config: RaceConfig): Promise<void> {
+    if (this.state === 'loading') return;
+    this.state = 'loading';
+    this.input.driving = false;
+    this.audio.music.play('off');
+    this.ui.show(screens.loading(config));
+    this.endSession();
+    // Let the loading screen paint before the heavy work blocks the thread.
+    await nextFrame();
+    await nextFrame();
+    const key = `${config.track}:${config.weather}:${this.stage.quality}`;
+    if (this.track?.key !== key) {
+      this.track?.world.dispose();
+      this.track = { key, world: new LoadedTrack(config.track, config.weather, this.stage) };
+    }
+    const { world } = this.track, s = this.save.settings, setup = this.save.setups[this.save.car];
+    const sim = new Simulation(config, this.save.car, tunedSpec(CARS[this.save.car].spec, setup), this.rivals(config, setup), s, world, Date.now() % 1e6);
+    world.builder.raceOnly.visible = config.mode !== 'freeroam';
+    const random = rng(config.opponents * 31 + this.save.races);
+    const models = sim.vehicles.map((v) => VehicleModel.prepare(new VehicleModel(v.def, v.isPlayer ? setup.visual : this.rivalLook(v, random), {
+      headlight: v.isPlayer, shadows: this.stage.profile.shadowSize > 0, interior: v.isPlayer,
+    })));
+    const spot = models[0].spot;
+    if (spot && this.stage.profile.headlightShadow) { spot.castShadow = true; spot.shadow.mapSize.set(1024, 1024); spot.shadow.bias = -0.002; spot.shadow.camera.near = 2.2; }
+    world.scene.add(...models.map((m) => m.root));
+    const effects = new VehicleEffects(world.scene, this.stage.profile, config.weather === 'rain', TRACKS[config.track].lampColor);
+    this.stage.setScene(world.scene);
+    const hud = new Hud(config, sim, this.input, () => this.pause());
+    const sounds = sim.vehicles.map((v) => new VehicleAudio(this.audio, v, config.weather === 'rain'));
+    this.session = { config, sim, hud, models, sounds, effects, settled: false, after: 0 };
+    this.camera.snap(world.path.headingAt(sim.player.road.s));
+    this.updateView(0.016);
+    await this.stage.renderer.compileAsync(world.scene, this.stage.camera);
+    await nextFrame();
+    this.audio.duck(false);
+    this.audio.music.play(config.mode === 'drift' || config.mode === 'freeroam' ? 'drift' : 'race');
+    this.ui.show({ el: hud.el }, false);
+    (document.activeElement as HTMLElement | null)?.blur();
+    this.input.release();
+    this.input.driving = true;
+    this.state = 'countdown';
+    this.slow = -3;
+    this.last = performance.now();
+  }
+
+  private rivals(config: RaceConfig, setup: CarSetup): RivalSetup[] {
+    const random = rng(Date.now() % 9973), field = FIELD[this.save.car], names = [...RIVALS].sort(() => random() - 0.5);
+    const mine = Object.values(setup.perf).reduce((a, b) => a + b, 0) / 7, stage = clamp(Math.round(mine + STAGE_OFFSET[config.difficulty]), 0, 3);
+    return names.slice(0, config.opponents).map((r, i) => {
+      const car = r.personality === 'drifter' && field.includes('hachi') ? 'hachi' : field[config.mode === 'touge' ? 0 : i % field.length];
+      const perf = Object.fromEntries(Object.keys(setup.perf).map((k) => [k, stage])) as CarSetup['perf'];
+      return { car, name: r.name, personality: r.personality, spec: tunedSpec(CARS[car].spec, { visual: defaultVisual(car), perf, owned: [] }) };
+    });
+  }
+
+  private rivalLook(v: Vehicle, random: () => number): VisualTuning {
+    const pick = <T>(a: T[]) => a[Math.floor(random() * a.length)];
+    return { ...defaultVisual(v.def.id), body: pick(BODY_COLORS), rim: Math.floor(random() * 5), spoiler: Math.floor(random() * 4), frontBumper: Math.floor(random() * 3), rearBumper: Math.floor(random() * 3), exhaust: Math.floor(random() * 4), lowering: random(), tint: 0.8, neon: random() < 0.4 ? pick(NEON_COLORS.slice(1)) : '' };
+  }
+
+  private endSession(): void {
+    const s = this.session;
+    if (!s) return;
+    this.session = null;
+    s.sounds.forEach((a) => a.dispose());
+    s.models.forEach((m) => m.dispose());
+    s.effects.dispose();
+    s.sim.dispose();
+  }
+
+  private pause(): void {
+    if (this.state !== 'racing' && this.state !== 'countdown') return;
+    this.state = 'paused';
+    this.input.driving = false;
+    this.input.release();
+    this.audio.duck(true);
+    this.showPause();
+  }
+
+  private showPause(): void {
+    const s = this.session;
+    if (!s) return;
+    const roaming = s.config.mode === 'freeroam';
+    this.ui.show(screens.pause({
+      roaming,
+      resume: () => {
+        this.state = s.sim.race.phase === 'countdown' ? 'countdown' : 'racing';
+        this.audio.duck(false);
+        this.ui.show({ el: this.freshHud(s) }, false);
+        this.input.driving = true;
+        this.last = performance.now();
+      },
+      restart: () => this.start(s.config),
+      settings: () => this.go('settings'),
+      quit: () => {
+        if (roaming) { s.sim.player.drift.bank(); this.settle(s); return; }
+        this.leave('main');
+      },
+    }));
+  }
+
+  /** The HUD element was removed with the old screen, so clear its exit state before showing it again. */
+  private freshHud(s: Session): HTMLElement {
+    s.hud.el.classList.remove('leaving');
+    s.hud.el.inert = false;
+    return s.hud.el;
+  }
+
+  private leave(to: ScreenId): void {
+    this.endSession();
+    this.enterMenu(to);
+  }
+
+  /** Pay out and show the result. */
+  private settle(s: Session): void {
+    if (s.settled) return;
+    s.settled = true;
+    const { race, player } = s.sim, me = race.player, failed = race.end === 'finish' || race.end === null ? null : race.end;
+    const result: RaceResult = {
+      config: s.config, failed, position: failed ? race.racers.length : me.position, racers: race.racers.length, time: me.finishTime || race.time,
+      won: !failed && race.racers.length > 1 && me.position === 1, bestLap: me.bestLap, driftScore: Math.round(player.drift.total),
+    };
+    const reward = this.progress.settle(result);
+    this.state = failed ? 'gameover' : 'finished';
+    this.input.driving = false;
+    this.input.release();
+    if (s.config.mode === 'freeroam') { this.toast(`Banked ${result.driftScore.toLocaleString('en-US')} points for ${reward.credits.toLocaleString('en-US')} cr`); this.leave('main'); return; }
+    if (failed || (race.racers.length > 1 && me.position > 3)) this.audio.lose(); else this.audio.win();
+    this.audio.music.play('menu');
+    this.ui.show(screens.results(result, reward, { restart: () => this.start(s.config), garage: () => this.leave('garage'), menu: () => this.leave(s.config.careerEvent ? 'career' : 'main') }));
+  }
+
+  // --- Frame ------------------------------------------------------------------------------------
+
+  private frame(now: number): void {
+    const raw = (now - this.last) / 1000, dt = clamp(raw, 0.0001, 0.05);
+    this.last = now;
+    this.time += dt;
+    this.input.update(dt, this.session?.sim.player.physics.planarSpeed ?? 0);
+    if (this.state === 'loading') return;
+    const s = this.session;
+    if (!s) {
+      this.garageScene.update(dt, this.stage.camera);
+    } else if (this.state !== 'paused') {
+      s.sim.update(dt, this.input.controls);
+      this.handleEvents(s);
+      if (this.session !== s) return;
+      this.updateView(dt);
+      s.hud.update(dt);
+      if (s.sim.race.phase === 'ended' && !s.settled) {
+        s.after += dt;
+        // Hand the car to the autopilot so it rolls on behind the results.
+        if (s.sim.race.end === 'finish') s.sim.enableAutopilot();
+        else Object.assign(this.input.controls, { throttle: 0, brake: 0.6, nitro: false });
+        if (s.after > 1.6) this.settle(s);
+      }
+      this.watchFrameRate(raw);
+    }
+    this.stage.render(dt);
+  }
+
+  private handleEvents(s: Session): void {
+    const { race, player } = s.sim, { hud } = s;
+    for (const e of race.events) {
+      if (e.type === 'count') { hud.message(String(e.value)); this.audio.count(false); }
+      else if (e.type === 'go') { hud.message('GO!', 'go-text'); this.audio.count(true); if (this.state === 'countdown') this.state = 'racing'; }
+      else if (e.type === 'checkpoint') { this.audio.checkpoint(); if (e.bonus) hud.notify(`+${e.bonus.toFixed(0)} seconds`, 'good'); }
+      else if (e.type === 'lap' && s.config.mode !== 'freeroam') hud.notify(`Lap ${e.lap}: ${Math.floor(e.time / 60)}:${(e.time % 60).toFixed(2).padStart(5, '0')}${e.best && e.lap > 1 ? ', best' : ''}`, e.best ? 'good' : 'plain');
+      else if (e.type === 'reset') { this.camera.snap(s.sim.path.headingAt(player.road.s)); hud.notify('Back on the road'); }
+      else if (e.type === 'end') { this.input.driving = false; if (e.reason === 'finish') hud.message('FINISH', 'go-text'); }
+    }
+    race.events.length = 0;
+    for (const e of player.drift.events) {
+      if (e.type === 'bank') { hud.notify(`+${e.points.toLocaleString('en-US')} drift`, 'good'); this.audio.bank(Math.min(e.multiplier, 7)); }
+      else if (e.type === 'lost') { hud.notify('Drift lost', 'bad'); this.audio.lost(); }
+    }
+    player.drift.events.length = 0;
+  }
+
+  private updateView(dt: number): void {
+    const s = this.session!, { sim, models, sounds } = s, { player } = sim, world = this.track!.world, { physics } = player;
+    const sheltered = world.path.inRange(player.road.s, world.path.def.tunnels) && Math.abs(player.road.lat) < world.path.wall + 2;
+    sim.vehicles.forEach((v, i) => {
+      models[i].pose(v.physics, sim.alpha);
+      const p = v.physics, right = this.v.copy(p.position).sub(this.stage.camera.position), dist = right.length();
+      const side = right.dot(this.n.set(1, 0, 0).applyQuaternion(this.stage.camera.quaternion)) / Math.max(dist, 4);
+      sounds[i].update(dt, dist, v.isPlayer ? 0 : side, sheltered);
+      models[i].update(dt, p, p.gear > 0 ? v.controls.brake > 0.1 || p.frozen : v.controls.throttle > 0.1, v.nitro.active, sounds[i].popped);
+      if (v.damage.pending.length) {
+        models[i].dent(v.damage.pending);
+        models[i].setLooseness(v.damage.front, v.damage.rear);
+        v.damage.pending.length = 0;
+      }
+    });
+    if (player.impact > 1) { this.camera.hit(player.impact); this.hitFx = Math.max(this.hitFx, clamp01(player.impact / 14)); }
+    for (const v of sim.vehicles) v.impact = 0;
+
+    const cam = this.stage.camera, ground = world.terrain ? world.terrain.heightAt(cam.position.x, cam.position.z) : -10;
+    this.camera.update(dt, player, models[0], ground, sim.race.phase === 'ended' && s.after > 0.7);
+    s.effects.update(dt, sim, this.stage.renderer.domElement.height, physics.position);
+    world.weather.update(dt, models[0].root.position, cam.position, physics.velocity, sheltered);
+    world.update(this.time, player.road.s);
+    this.audio.setTunnel(sheltered);
+
+    // The mirror lies in the road under the car and tilts with the gradient.
+    const i = Math.max(0, player.road.index), slope = world.path.slope[i];
+    const onRoad = Math.abs(player.road.lat) < world.path.wall + 1;
+    this.v.copy(models[0].root.position).setY(onRoad ? player.road.y : 0);
+    this.stage.setMirrorPlane(this.v, onRoad ? this.n.set(-world.path.tx[i] * slope, 1, -world.path.tz[i] * slope).normalize() : this.n.set(0, 1, 0));
+    this.stage.useMirror = true;
+
+    this.hitFx = damp(this.hitFx, 0, 6, dt);
+    const fx = this.stage.post.level;
+    fx.speed = clamp01((physics.planarSpeed - 20) / 60);
+    fx.nitro = damp(fx.nitro, player.nitro.active ? 1 : 0, 6, dt);
+    fx.hit = this.hitFx;
+  }
+
+  /** Step quality down if the machine cannot hold a playable frame rate. */
+  private watchFrameRate(raw: number): void {
+    if (!this.save.settings.autoQuality || this.state !== 'racing' || raw > 0.4) return;
+    // Negative means a grace period after loading or after the last change.
+    if (this.slow < 0) { this.slow = Math.min(0, this.slow + raw); return; }
+    this.slow = Math.max(0, this.slow + (raw > 1 / 36 ? raw : -raw * 0.7));
+    if (this.slow < 3) return;
+    this.slow = -4;
+    const i = QUALITY_ORDER.indexOf(this.stage.quality);
+    if (i === 0) return;
+    this.save.settings.quality = QUALITY_ORDER[i - 1];
+    this.persist();
+    this.stage.applyQuality(this.save.settings.quality);
+    this.session?.hud.notify(`Graphics set to ${this.save.settings.quality} for a smoother ride`);
+  }
+}

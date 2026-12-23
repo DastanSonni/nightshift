@@ -140,7 +140,7 @@ export class GarageScene {
     this.drag *= Math.exp(-6 * dt);
     this.reveal = damp(this.reveal, 0, 5, dt);
     this.model?.pulseNeon(this.time);
-    const portrait = camera.aspect < 1, goal = { menu: { r: 6.3, h: 1.15, x: -1.35 }, tune: { r: 6.0, h: 1.5, x: 1.15 }, select: { r: 6.3, h: 1.35, x: 0 } }[this.view];
+    const portrait = camera.aspect < 1, goal = { menu: { r: 6.3, h: 1.15, x: -1.35 }, tune: { r: 7.1, h: 1.6, x: 1.75 }, select: { r: 6.3, h: 1.35, x: 0 } }[this.view];
     const o = this.orbit;
     o.radius = damp(o.radius, goal.r * (portrait ? 1.75 : 1), 3, dt);
     o.height = damp(o.height, goal.h + this.dragY, 4, dt);

@@ -40,6 +40,8 @@ export class PostFX {
   constructor(private readonly renderer: WebGLRenderer) {}
 
   configure(scene: Scene, camera: Camera, q: QualityProfile, width: number, height: number): void {
+    // The composer frees only its own buffers; each pass has to be freed separately.
+    this.composer?.passes.forEach((p) => p.dispose());
     this.composer?.dispose();
     this.composer = null;
     this.screen = null;

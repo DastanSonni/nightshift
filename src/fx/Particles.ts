@@ -67,6 +67,7 @@ export class ParticlePool {
   dispose(): void {
     this.points.removeFromParent();
     this.points.geometry.dispose();
+    this.uniforms.map.value.dispose();
     (this.points.material as ShaderMaterial).dispose();
   }
 }

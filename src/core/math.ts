@@ -41,7 +41,7 @@ export function noise2(x: number, y: number): number {
 }
 
 export function formatTime(t: number | null | undefined): string {
-  if (t == null || !isFinite(t)) return '--:--.---';
+  if (t == null || !isFinite(t)) return 'No time';
   const ms = Math.max(0, Math.round(t * 1000));
   const m = Math.floor(ms / 60000), s = Math.floor(ms / 1000) % 60;
   return `${m}:${String(s).padStart(2, '0')}.${String(ms % 1000).padStart(3, '0')}`;

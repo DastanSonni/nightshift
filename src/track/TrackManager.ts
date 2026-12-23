@@ -1,5 +1,5 @@
-import { Group, Mesh, Scene } from 'three';
-import type { Material } from 'three';
+import { CanvasTexture, Group, InstancedMesh, Light, Mesh, Scene } from 'three';
+import type { Material, MeshStandardMaterial } from 'three';
 import type { SceneManager } from '../core/SceneManager';
 import type { TrackId, WeatherId } from '../core/types';
 import { TRACKS } from '../data/tracks';
@@ -42,13 +42,18 @@ export class LoadedTrack {
   }
 
   dispose(): void {
-    this.weather.dispose();
     this.scene.traverse((o) => {
       const m = o as Mesh;
+      if (o instanceof InstancedMesh || o instanceof Light) o.dispose();
       if (!m.geometry) return;
       m.geometry.dispose();
-      for (const mat of ([] as Material[]).concat(m.material)) mat.dispose();
+      for (const mat of ([] as Material[]).concat(m.material)) {
+        const { map, emissiveMap } = mat as MeshStandardMaterial;
+        for (const t of [map, emissiveMap]) if (t instanceof CanvasTexture) t.dispose();
+        mat.dispose();
+      }
     });
+    this.weather.dispose();
     this.scene.clear();
   }
 }

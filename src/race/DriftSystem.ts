@@ -27,6 +27,8 @@ export class DriftSystem {
   readonly events: DriftEvent[] = [];
   private lastAngle = 0;
   private direction = 0;
+  /** Seconds spent sliding in the current direction. */
+  private held = 0;
 
   update(dt: number, car: VehiclePhysics, wallGap: number): void {
     const v = car.planarSpeed, angle = Math.abs(car.slipAngle);
@@ -44,11 +46,15 @@ export class DriftSystem {
       if (!this.active) {
         this.active = true;
         this.duration = 0;
-        if (this.linkTimer > 0) this.link();
+        if (this.linkTimer > 0 && this.held > 0.7) this.link();
+        this.held = 0;
       } else if (dir !== this.direction && this.direction !== 0) {
-        this.link();
+        // Only a committed slide counts as a transition; sawing at the wheel does not.
+        if (this.held > 0.7) this.link();
+        this.held = 0;
       }
       this.direction = dir;
+      this.held += dt;
       this.duration += dt;
       this.linkTimer = LINK_TIME;
       this.nearWall = wallGap < 1.7;
@@ -96,6 +102,7 @@ export class DriftSystem {
     this.linkTimer = 0;
     this.duration = 0;
     this.direction = 0;
+    this.held = 0;
     this.nearWall = false;
   }
 }

@@ -1,26 +1,24 @@
-import { SceneManager } from './core/SceneManager';
-import { LoadedTrack } from './track/TrackManager';
-import { VehicleModel } from './vehicle/VehicleModel';
-import { CARS } from './data/cars';
-import { defaultVisual } from './data/parts';
-import { Vector3 } from 'three';
-import type { TrackId, WeatherId, Quality } from './core/types';
-document.body.style.margin = '0';
-const c = document.getElementById('view') as HTMLCanvasElement; c.style.cssText = 'width:100vw;height:100vh;display:block';
-const sm = new SceneManager(c), q = new URLSearchParams(location.search);
-sm.quality = (q.get('q') ?? 'high') as Quality;
-const t = new LoadedTrack((q.get('t') ?? 'tokyo') as TrackId, (q.get('w') ?? 'clear') as WeatherId, sm);
-sm.setScene(t.scene);
-const s = +(q.get('s') ?? 0.02) * t.path.length, p = new Vector3(), e = new Vector3(), a = new Vector3();
-t.path.pointAt(s, 2, p); t.path.pointAt(s - 7, 0.5, e); t.path.pointAt(s + 14, 0, a);
-const car = VehicleModel.prepare(new VehicleModel(CARS.kaze, defaultVisual('kaze'), { headlight: true, shadows: true, interior: false }));
-car.root.position.copy(p); car.root.rotation.y = t.path.headingAt(s); t.scene.add(car.root);
-sm.camera.position.copy(e).setY(e.y + +(q.get('h') ?? 2.3)); sm.camera.lookAt(a.setY(a.y + 1));
-sm.camera.updateMatrixWorld();
-t.weather.update(0.016, p, sm.camera.position, new Vector3(), false); t.weather.live.uTime.value = 3; t.update(3, s);
-sm.setMirrorPlane(p, new Vector3(-t.path.tx[t.path.indexAt(s)] * t.path.slope[t.path.indexAt(s)], 1, -t.path.tz[t.path.indexAt(s)] * t.path.slope[t.path.indexAt(s)]).normalize()); sm.useMirror = true;
-sm.render(0.016); sm.render(0.016);
-const gl = sm.renderer.getContext(); const px = new Uint8Array(4);
-let t0 = performance.now(); for (let i = 0; i < 20; i++) sm.render(0.016); gl.readPixels(0, 0, 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, px);
-console.log('frame ms', ((performance.now() - t0) / 20).toFixed(1), 'tris', sm.renderer.info.render.triangles, 'calls', sm.renderer.info.render.calls);
-(window as any).ready = true;
+import '@fontsource/saira-extra-condensed/latin-600.css';
+import '@fontsource/saira-extra-condensed/latin-700.css';
+import '@fontsource/saira-extra-condensed/latin-800.css';
+import '@fontsource-variable/overpass/wght.css';
+import '@fontsource-variable/overpass/wght-italic.css';
+import './ui/style.css';
+import { Game } from './core/Game';
+
+const ui = document.getElementById('ui')!;
+
+async function boot(): Promise<void> {
+  const game = new Game(document.getElementById('view') as HTMLCanvasElement, ui);
+  await game.init();
+  // Handle for automated play-testing; stripped from production builds.
+  if (import.meta.env.DEV) (window as unknown as { game: Game }).game = game;
+}
+
+boot().catch((error: unknown) => {
+  console.error(error);
+  const p = document.createElement('p');
+  p.style.cssText = 'position:fixed;inset:0;display:grid;place-content:center;padding:2rem;text-align:center';
+  p.textContent = 'NIGHTSHIFT could not start. It needs a browser with WebGL 2 and hardware acceleration turned on.';
+  ui.replaceChildren(p);
+});

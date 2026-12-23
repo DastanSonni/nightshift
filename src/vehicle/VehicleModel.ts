@@ -1,6 +1,6 @@
 import {
   AdditiveBlending, BoxGeometry, BufferAttribute, BufferGeometry, CanvasTexture, Color, ConeGeometry, CylinderGeometry, DoubleSide,
-  Group, Mesh, MeshBasicMaterial, MeshPhysicalMaterial, MeshStandardMaterial, PlaneGeometry, SpotLight, Object3D, TorusGeometry, Vector3,
+  Group, Mesh, MeshBasicMaterial, MeshPhysicalMaterial, MeshStandardMaterial, PlaneGeometry, SpotLight, Object3D, TorusGeometry, Vector3, Vector4,
 } from 'three';
 import type { Material } from 'three';
 import { clamp01, damp, lerp, noise2, smoothstep } from '../core/math';
@@ -61,7 +61,6 @@ export class VehicleModel {
   private readonly reverse: MeshStandardMaterial;
   private readonly neonMat: MeshBasicMaterial | null = null;
   private readonly steeringWheel = new Group();
-  private readonly damageUniform = { value: 0 };
   private flame = 0;
   private brakeGlow = 0;
   private dentCount = 0;
@@ -213,7 +212,7 @@ export class VehicleModel {
     this.buildGlow(visual.neon, options.headlight, L, W, shape.headlights[0]);
     if (visual.neon) this.neonMat = this.root.userData.neon as MeshBasicMaterial;
     if (options.headlight) {
-      this.spot = new SpotLight(0xe6eeff, 1500, 130, 0.52, 0.8, 1.55);
+      this.spot = new SpotLight(0xe6eeff, 270, 130, 0.52, 0.8, 1.05);
       this.spot.position.set(0, 0.85, -L / 2 + 0.2);
       const target = new Object3D();
       target.position.set(0, -0.25, -L / 2 - 16);
@@ -242,25 +241,30 @@ export class VehicleModel {
     }));
     const arch = { value: new Vector3(b.axleZ(true), b.axleZ(false), dims.wheelRadius * 1.11) };
     const extra = { value: new Vector3(dims.wheelRadius + 0.02, dims.width / 2 - 0.46, 0) };
+    const { cabin } = b.shape, L = dims.length;
+    const room = { value: new Vector4((dims.width / 2) * cabin.baseWidth * 0.84, cabin.z[0] * L + 0.24, (cabin.z[2] * 0.45 + cabin.z[3] * 0.55) * L, cabin.base - 0.22) };
     m.onBeforeCompile = (s) => {
-      Object.assign(s.uniforms, { uArch: arch, uArch2: extra, uDamage: this.damageUniform });
+      Object.assign(s.uniforms, { uArch: arch, uArch2: extra, uRoom: room });
       s.vertexShader = s.vertexShader.replace('#include <common>', '#include <common>\nattribute float dent;\nvarying vec3 vObj;\nvarying float vDent;')
         .replace('#include <begin_vertex>', '#include <begin_vertex>\nvObj = position;\nvDent = dent;');
       s.fragmentShader = s.fragmentShader.replace('#include <common>', `#include <common>
-        uniform vec3 uArch; uniform vec3 uArch2; uniform float uDamage; varying vec3 vObj; varying float vDent;
+        uniform vec3 uArch; uniform vec3 uArch2;  varying vec3 vObj; varying float vDent; uniform vec4 uRoom; 
         float h31(vec3 p){ p = fract(p * vec3(.1031,.1030,.0973)); p += dot(p, p.yzx + 33.33); return fract((p.x+p.y)*p.z); }
         float scratch(vec3 p){ vec3 q = vec3(p.x*9., p.y*70. + p.z*14., p.z*5.); return step(.72, h31(floor(q))) ; }`)
         .replace('#include <clipping_planes_fragment>', `#include <clipping_planes_fragment>
         if (abs(vObj.x) > uArch2.y && vObj.y < 0.95) {
           vec2 a = vec2(vObj.z - uArch.x, vObj.y - uArch2.x), c = vec2(vObj.z - uArch.y, vObj.y - uArch2.x);
           if (min(dot(a,a), dot(c,c)) < uArch.z * uArch.z) discard;
-        }`)
+        }
+        // Open the shell under the greenhouse so there is a real interior.
+        if (abs(vObj.x) < uRoom.x && vObj.z > uRoom.y && vObj.z < uRoom.z && vObj.y > uRoom.w && vObj.y < uRoom.w + .36) discard;`)
         .replace('#include <color_fragment>', `#include <color_fragment>
         float worn = clamp(vDent * 1.3, 0., 1.) * scratch(vObj);
         diffuseColor.rgb = mix(diffuseColor.rgb, vec3(.19,.185,.18), worn * .85);
-        diffuseColor.rgb *= 1. - clamp(vDent, 0., 1.) * .35;`)
-        .replace('#include <roughnessmap_fragment>', '#include <roughnessmap_fragment>\nroughnessFactor = mix(roughnessFactor, .8, max(worn, vDent * .4));')
-        .replace('#include <lights_physical_fragment>', '#include <lights_physical_fragment>\nmaterial.clearcoat *= 1. - max(worn, vDent * .5);')
+        diffuseColor.rgb *= 1. - clamp(vDent, 0., 1.) * .35;
+        if (!gl_FrontFacing) diffuseColor.rgb = vec3(.018, .018, .022);`)
+        .replace('#include <roughnessmap_fragment>', '#include <roughnessmap_fragment>\nroughnessFactor = mix(roughnessFactor, .8, max(worn, vDent * .4));\nif (!gl_FrontFacing) roughnessFactor = 1.;')
+        .replace('#include <lights_physical_fragment>', '#include <lights_physical_fragment>\nmaterial.clearcoat *= (1. - max(worn, vDent * .5)) * (gl_FrontFacing ? 1. : 0.);')
         // Lamp glints on clearcoat are near-infinite; cap them so bloom stays a glow, not a flash.
         .replace('#include <opaque_fragment>', 'outgoingLight = min(outgoingLight, vec3(1.6));\n#include <opaque_fragment>');
     };
@@ -342,6 +346,7 @@ export class VehicleModel {
     const z = cabin.z[0] * L, list: BufferGeometry[] = [];
     list.push(place(new BoxGeometry(W * 1.52, 0.16, 0.42), 0, cabin.base - 0.05, z + 0.42));
     list.push(clean(place(rounded(0.42, 0.13, 0.3), -W * 0.36, cabin.base + 0.05, z + 0.44)));
+    list.push(place(new BoxGeometry(W * 1.6, 0.03, (cabin.z[3] - cabin.z[0]) * L * 0.8), 0, cabin.base - 0.42, ((cabin.z[0] + cabin.z[3]) / 2) * L));
     list.push(place(new BoxGeometry(0.22, 0.3, 0.8), 0, cabin.base - 0.3, z + 0.85));
     for (const s of [-1, 1]) {
       const sz = lerp(cabin.z[1], cabin.z[2], 0.62) * L;
@@ -354,7 +359,7 @@ export class VehicleModel {
     this.add(this.chassis, merge(gauges), dash, false);
     const wheel = merge([new TorusGeometry(0.165, 0.015, 10, 36), place(new BoxGeometry(0.3, 0.03, 0.012), 0, 0, 0), place(new BoxGeometry(0.03, 0.16, 0.012), 0, -0.08, 0), new CylinderGeometry(0.04, 0.04, 0.02, 16).rotateX(Math.PI / 2)]);
     this.add(this.steeringWheel, wheel, trim, false);
-    this.steeringWheel.position.set(-W * 0.36, cabin.base + 0.03, z + 0.74);
+    this.steeringWheel.position.set(-W * 0.36, cabin.base - 0.03, z + 0.74);
     this.steeringWheel.rotation.x = -0.35;
     this.chassis.add(this.steeringWheel);
   }
@@ -404,14 +409,14 @@ export class VehicleModel {
     for (const f of this.flames) {
       f.visible = this.flame > 0.04;
       const k = this.flame * (0.75 + Math.random() * 0.5);
-      f.scale.set(0.8 + k * 0.7, 0.8 + k * 0.7, k * 1.15);
+      f.scale.set(0.8 + k * 0.7, 0.8 + k * 0.7, k * 0.8);
       (f.material as MeshBasicMaterial).color.set(boost ? 0x5fa8ff : 0xff9a3a).multiplyScalar(2.6);
     }
   }
 
   setLights(on: boolean): void {
     this.head.emissiveIntensity = on ? 5 : 0.6;
-    if (this.spot) this.spot.intensity = on ? 1500 : 0;
+    if (this.spot) this.spot.intensity = on ? 270 : 0;
   }
 
   pulseNeon(t: number): void {

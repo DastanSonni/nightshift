@@ -70,7 +70,7 @@ export const TRACKS: Record<TrackId, TrackDef> = {
       [40, 170, 22], [-90, 150, 26], [-130, 330, 34], [-420, 300, 60],
     ],
     halfWidth: 7.5, shoulder: 1.2, raised: [[0.68, 0.755, 5, 0.03]], tunnels: [[0.455, 0.5]],
-    openEdges: [], lampSpacing: 46, lampColor: '#ffa64d', startAt: 0.05,
+    openEdges: [], lampSpacing: 38, lampColor: '#ffa64d', startAt: 0.05,
     defaultWeather: 'clear', laps: 2, medals: [82, 92, 106], driftTargets: [60000, 30000, 12000], flat: true,
   },
 };

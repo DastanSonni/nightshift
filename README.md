@@ -1,0 +1,91 @@
+# NIGHTSHIFT
+
+A 3D street racing game that runs in the browser. Three tracks, four cars, one long night.
+
+![Tokyo Night in the rain](docs/tokyo.jpg)
+
+| | |
+|---|---|
+| ![Main menu](docs/menu.jpg) | ![Mountain Touge](docs/touge.jpg) |
+| ![Drifting in the Industrial District](docs/drift.jpg) | ![Garage](docs/garage.jpg) |
+
+Every car, building, texture, sound and piece of music is generated in code. The only files loaded are two open-source fonts.
+
+## Run it
+
+Needs Node.js 22 or newer and a browser with WebGL 2.
+
+```bash
+npm install
+npm run dev
+```
+
+Open the address Vite prints, usually http://localhost:5173.
+
+| Command | What it does |
+|---|---|
+| `npm run dev` | Development server |
+| `npm run build` | Type-check and build to `dist/` |
+| `npm run preview` | Serve the build locally |
+| `npm test` | Physics, rules, progression and full AI races, without a browser |
+
+## Controls
+
+| Key | Action | Gamepad |
+|---|---|---|
+| W / S | Gas / brake and reverse | Triggers |
+| A / D | Steer | Left stick |
+| Space | Handbrake | A |
+| Shift | Nitro | RB or X |
+| C | Change camera | Y |
+| R | Back to the road | Back |
+| Esc | Pause | Start |
+
+Phones and tablets get on-screen buttons.
+
+**To drift:** turn in, tap the handbrake, stay on the gas and steer to hold the angle. Points stay at risk until the car runs straight. Swing into the next slide to raise the multiplier.
+
+## What is in it
+
+- **Modes:** circuit race, touge battle, drift challenge, time attack, free roam, and a nine-event career.
+- **Tracks:** Tokyo Night, Mountain Touge, Industrial District, each in clear weather, rain or fog. Rain lowers grip.
+- **Cars:** Hachi, Kaze R, Brute and Vanta, each with its own physics profile.
+- **Driving:** weight transfer, suspension, gears, controllable slides, and damage that dents the body and hurts handling.
+- **Rivals:** aggressive, balanced, defensive and drifting drivers.
+- **Garage:** paint, rims, body kit, exhaust, ride height, tint, underglow, and seven performance parts with three stages each.
+- **Quality:** Low to Ultra. The game steps down by itself if the frame rate drops.
+
+Progress is saved in the browser's local storage.
+
+## How it is built
+
+TypeScript, [Three.js](https://threejs.org), [Rapier](https://rapier.rs) and Web Audio, bundled by Vite. The simulation in `src/race` never touches the renderer, so tests drive whole races in Node.
+
+| Folder | Contents |
+|---|---|
+| `src/core` | `Game` (state machine), `SceneManager`, `CameraController`, `InputManager`, `SaveManager` |
+| `src/vehicle` | `VehiclePhysics`, `VehicleModel`, body shapes; `Vehicle` ties a car's systems together |
+| `src/race` | `Simulation`, `RaceManager`, `AIController`, and the drift, nitro, damage and collision systems |
+| `src/track` | `TrackPath` (the curve), `TrackBuilder`, `TrackManager`, scenery, terrain |
+| `src/garage` | `GarageScene`, `TuningSystem`, `ProgressionSystem` |
+| `src/fx` | Weather, particles, skid marks, wet reflections, post-processing |
+| `src/audio` | `AudioManager`, `VehicleAudio`, `Music` |
+| `src/ui` | `UIManager`, screens, HUD, styles |
+| `src/data` | Cars, tracks, parts, career, quality presets. Start here to rebalance the game |
+
+## По-русски
+
+NIGHTSHIFT: 3D-гонки по ночным улицам прямо в браузере. Пять режимов, три трассы, четыре машины, карьера, тюнинг и дрифт с комбо. Все модели, текстуры и звуки создаются кодом.
+
+```bash
+npm install
+npm run dev
+```
+
+Управление: W/S газ и тормоз, A/D руль, пробел ручник, Shift нитро, C камера, R вернуться на дорогу, Esc пауза. Поддерживаются геймпад и сенсорный экран.
+
+**Как дрифтить:** начните поворот, коротко дёрните ручник, держите газ и рулём удерживайте угол. Очки засчитаются, когда машина выровняется. Удар или разворот их сжигает.
+
+## License
+
+[MIT](LICENSE)

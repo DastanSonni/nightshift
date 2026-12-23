@@ -375,12 +375,21 @@ export class VehiclePhysics {
       const dir = Math.sign(this.slipAngle) || -Math.sign(input.steer) || 1;
       const into = clamp(-input.steer * dir, -1, 1);
       const power = input.handbrake ? 1 : smoothstep(0.1, 0.7, input.throttle);
-      const hold = 0.26 * power;
+      // Hands off the wheel, the car straightens itself even at full throttle.
+      const hold = 0.09 * power;
       const wide = (into >= 0 ? lerp(hold, 0.68 * lerp(0.3, 1, power), into) : lerp(hold, -0.1, -into)) * spec.driftFactor;
       const error = wide * dir - this.slipAngle;
       // Rate at which the direction of travel itself is turning, so the nose follows the arc.
       const arc = clamp((mu * 11.5 * 0.72 * (0.35 + 0.65 * Math.max(into, 0))) / Math.max(planar, 8), 0, 1.4) * dir;
-      dw += (clamp(error * 3.4, -2.2, 2.2) + arc - this.yawRate) * 5.2 * amount * dt;
+      dw += (clamp(error * 3.4, -2.2, 2.2) + arc * (0.25 + 0.75 * Math.abs(into)) - this.yawRate) * 5.2 * amount * dt;
+    }
+    if (!input.handbrake && this.speed > 8) {
+      // Outside a slide, damp the yaw toward what the front wheels ask for. Without this a fast car
+      // on a wet road swings from side to side like a pendulum.
+      const ask = clamp((-this.speed * Math.tan(this.steer - this.slipAngle * 0.82 * amount * (this.driftAssist ? 1 : 0))) / this.dims.wheelbase, -1, 1);
+      const limit = (mu * 11.5) / Math.max(planar, 8);
+      dw += (clamp(ask, -limit, limit) - this.yawRate) * (this.driftAssist ? 5 : 2) * (1 - amount) ** 2 * dt;
+      dw += this.slipAngle * -3.2 * (this.driftAssist ? 1 : 0.4) * (1 - amount) ** 2 * dt;
     }
     // Catch spins that the player cannot.
     if (Math.abs(this.slipAngle) > 0.95 && planar > 5) dw -= this.yawRate * 2.5 * dt;
