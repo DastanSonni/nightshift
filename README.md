@@ -1,6 +1,6 @@
 # NIGHTSHIFT
 
-A 3D street racing game that runs in the browser. Three tracks, four cars, one long night.
+A 3D street racing game that runs in the browser. Six tracks, nine cars, one long night.
 
 **[Play it in your browser](https://dastansonni.github.io/nightshift/)**
 
@@ -10,9 +10,10 @@ A 3D street racing game that runs in the browser. Three tracks, four cars, one l
 |---|---|
 | ![Main menu](docs/menu.jpg) | ![Mountain Touge](docs/touge.jpg) |
 | ![Drifting in the Industrial District](docs/drift.jpg) | ![Race results](docs/results.jpg) |
-| ![Garage](docs/garage.jpg) | |
+| ![Garage](docs/garage.jpg) | ![Spa-Francorchamps at dusk](docs/spa.jpg) |
+| ![Momiji Touge before sunrise](docs/momiji.jpg) | ![Tokyo Night Circuit](docs/bayfront.jpg) |
 
-Every car, building, texture, sound and piece of music is generated in code. The only files loaded are two open-source fonts.
+Every car, building, texture, sound and piece of music is generated in code. The only files loaded are two open-source fonts. The outline of Spa-Francorchamps comes from [bacinger/f1-circuits](https://github.com/bacinger/f1-circuits) ([MIT](THIRD_PARTY.md), © 2019-2025 Tomislav Bacinger), drawn at three quarters of its real size; its hills are approximate. The game is not affiliated with the circuit, and every sponsor on its banners is made up.
 
 ## Run it
 
@@ -51,8 +52,8 @@ Phones and tablets get on-screen buttons.
 ## What is in it
 
 - **Modes:** circuit race, touge battle, drift challenge, time attack, free roam, and a nine-event career.
-- **Tracks:** Tokyo Night, Mountain Touge, Industrial District, each in clear weather, rain or fog. Rain lowers grip.
-- **Cars:** Hachi, Kaze R, Brute and Vanta, each with its own physics profile.
+- **Tracks:** Tokyo Night, Tokyo Night Circuit, Spa-Francorchamps, Mountain Touge, Momiji Touge and Industrial District, each in clear weather, rain or fog. Rain lowers grip.
+- **Cars:** Hachi, Kaze R, Brute and Vanta, plus five sedans (Tsuki GT-4, Haneul GT, Bison 454, Adler V8 T and Velluto Q), each with its own physics profile.
 - **Driving:** weight transfer, suspension, gears, controllable slides, and damage that dents the body and hurts handling.
 - **Rivals:** aggressive, balanced, defensive and drifting drivers.
 - **Results:** the full finishing order with gaps, medal targets, progress to the next level and the next car.

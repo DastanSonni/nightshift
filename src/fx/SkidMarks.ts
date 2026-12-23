@@ -50,7 +50,12 @@ export class SkidMarks {
     this.next = (i + 1) % QUADS;
     this.pos.set([prev.l.x, prev.l.y, prev.l.z, prev.r.x, prev.r.y, prev.r.z, l.x, l.y, l.z, r.x, r.y, r.z], i * 12);
     this.col.set([0.008, 0.008, 0.01, prev.a, 0.008, 0.008, 0.01, prev.a, 0.008, 0.008, 0.01, a, 0.008, 0.008, 0.01, a], i * 16);
-    for (const n of ['position', 'color']) this.mesh.geometry.getAttribute(n).needsUpdate = true;
+    // Send only the new quad: rewriting the whole buffer makes the driver wait for the frame that is still using it.
+    for (const [n, size] of [['position', 12], ['color', 16]] as const) {
+      const at = this.mesh.geometry.getAttribute(n) as BufferAttribute;
+      at.addUpdateRange(i * size, size);
+      at.needsUpdate = true;
+    }
     this.last.set(key, { l, r, at: p.clone(), a });
   }
 

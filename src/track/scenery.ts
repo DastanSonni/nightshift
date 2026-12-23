@@ -9,6 +9,7 @@ import { BodyBuilder, merge, place } from '../vehicle/BodyBuilder';
 import { SHAPES } from '../vehicle/carShapes';
 import { CARS } from '../data/cars';
 import { buildingMaterial, noiseTexture, signAtlas, SIGNS, vendingMaterial } from './materials';
+import { SKETCH_GLSL } from '../vehicle/sketch';
 import type { Terrain } from './Terrain';
 import { instances, type InstanceSpec, type TrackBuilder } from './TrackBuilder';
 import type { TrackPath } from './TrackPath';
@@ -16,7 +17,7 @@ import type { TrackPath } from './TrackPath';
 export interface Scenery { group: Group; solids: SolidBox[]; update(time: number): void }
 
 interface Near { d: number; i: number }
-const nearest = (path: TrackPath, x: number, z: number): Near => {
+export const nearest = (path: TrackPath, x: number, z: number): Near => {
   let best = Infinity, bi = 0;
   for (let i = 0; i < path.count; i += 2) {
     const d = (x - path.px[i]) ** 2 + (z - path.pz[i]) ** 2;
@@ -25,7 +26,7 @@ const nearest = (path: TrackPath, x: number, z: number): Near => {
   return { d: Math.sqrt(best), i: bi };
 };
 /** Smallest distance from the road centre to an axis-aligned rectangle. */
-const rectClearance = (path: TrackPath, x: number, z: number, hx: number, hz: number): number => {
+export const rectClearance = (path: TrackPath, x: number, z: number, hx: number, hz: number): number => {
   let best = Infinity;
   for (let i = 0; i < path.count; i++) {
     const dx = Math.max(Math.abs(path.px[i] - x) - hx, 0), dz = Math.max(Math.abs(path.pz[i] - z) - hz, 0);
@@ -33,11 +34,11 @@ const rectClearance = (path: TrackPath, x: number, z: number, hx: number, hz: nu
   }
   return Math.sqrt(best);
 };
-const glow = (color: number | string, power: number) => new MeshBasicMaterial({ color: new Color(color).multiplyScalar(power) });
+export const glow = (color: number | string, power: number) => new MeshBasicMaterial({ color: new Color(color).multiplyScalar(power) });
 
-interface Block extends SolidBox { look: number[]; color: Color; near: Near }
+export interface Block extends SolidBox { look: number[]; color: Color; near: Near }
 const unitBox = () => new BoxGeometry(1, 1, 1);
-const blockMesh = (list: Block[], style: 'city' | 'shed'): Group =>
+export const blockMesh = (list: Block[], style: 'city' | 'shed'): Group =>
   instances(unitBox(), buildingMaterial(style), list.map((b) => ({ x: b.x, y: b.y, z: b.z, yaw: b.yaw, sx: b.hx * 2, sy: b.hy * 2, sz: b.hz * 2, color: b.color })), {
     attribute: { name: 'look', size: 4, values: (i) => list[i].look },
   });
@@ -54,26 +55,40 @@ function parkedCars(spots: InstanceSpec[]): Group {
     instances(merge([b.cabinGlass, ...wheels]), new MeshStandardMaterial({ color: 0x07080a, roughness: 0.3 }), spots.map((s) => ({ ...s, color: undefined }))),
     instances(merge(lights), glow(0xff2020, 0.5), spots.map((s) => ({ ...s, color: undefined }))),
   );
+  // Behind the barrier: their reflections would never be seen.
+  group.traverse((o) => o.layers.set(1));
   return group;
 }
 
-export function tokyo(b: TrackBuilder, density: number): Scenery {
-  const { path } = b, group = new Group(), random = rng(1986), solids: SolidBox[] = [], blocks: Block[] = [];
-  b.road(); b.ground('grid', 2600); b.barriers('concrete'); b.streetLamps('city'); b.tunnels(); b.viaduct(); b.startGantry();
+/** Where a city stands. The defaults are Shinjuku. */
+export interface CityPlan {
+  seed: number; gx: [number, number]; gz: [number, number];
+  /** Downtown, where the towers are tallest, and how far its pull reaches. */
+  centre: [number, number, number];
+  /** Expressway decks overhead, as fractions of the lap. */
+  decks: number[]; skyline: boolean;
+  /** Ground that must stay clear. */
+  keepOut?(x: number, z: number, hx: number, hz: number): boolean;
+}
+const SHINJUKU: CityPlan = { seed: 1986, gx: [-8, 6], gz: [-4, 7], centre: [-40, 200, 620], decks: [0.13, 0.46, 0.83], skyline: true };
+
+export function tokyo(b: TrackBuilder, density: number, plan = SHINJUKU): Scenery {
+  const { path } = b, group = new Group(), random = rng(plan.seed), solids: SolidBox[] = [], blocks: Block[] = [];
+  b.road(); b.ground('grid', 3200); b.barriers('concrete'); b.streetLamps('city'); b.tunnels(); b.viaduct(); b.startGantry();
   const G = 110, clear = path.wall + 3.2;
   const lot = (x: number, z: number, hx: number, hz: number, depth: number): void => {
-    if (rectClearance(path, x, z, hx, hz) < clear) {
+    if (rectClearance(path, x, z, hx, hz) < clear || plan.keepOut?.(x, z, hx, hz)) {
       if (depth > 0) for (const sx of [-0.5, 0.5]) for (const sz of [-0.5, 0.5]) lot(x + sx * hx, z + sz * hz, hx / 2 - 0.3, hz / 2 - 0.3, depth - 1);
       return;
     }
     if (hx < 4 || hz < 4) return;
-    const centre = 1 - clamp01(Math.hypot(x + 40, z - 200) / 620), r = random();
+    const centre = 1 - clamp01(Math.hypot(x - plan.centre[0], z - plan.centre[1]) / plan.centre[2]), r = random();
     const h = clamp((r < 0.22 ? 6 + random() * 9 : 14 + random() * 26 + centre * random() * 62) * (Math.min(hx, hz) < 7 ? 0.55 : 1), 6, 104);
     const tint = [0x5d6370, 0x73695f, 0x4c5462, 0x806f64, 0x565b57][Math.floor(random() * 5)];
     blocks.push({ x, y: h / 2, z, hx: hx - 0.4, hy: h / 2, hz: hz - 0.4, yaw: 0, look: [random(), random(), random(), random()], color: new Color(tint).multiplyScalar(0.55 + random() * 0.5), near: nearest(path, x, z) });
   };
-  for (let gx = -8; gx <= 6; gx++) {
-    for (let gz = -4; gz <= 7; gz++) {
+  for (let gx = plan.gx[0]; gx <= plan.gx[1]; gx++) {
+    for (let gz = plan.gz[0]; gz <= plan.gz[1]; gz++) {
       const cx = (gx + 0.5) * G, cz = (gz + 0.5) * G;
       if (nearest(path, cx, cz).d > 330) continue;
       const nx = 2 + Math.floor(random() * 2), nz = 2 + Math.floor(random() * 2), hx = 41 / nx, hz = 41 / nz;
@@ -85,11 +100,11 @@ export function tokyo(b: TrackBuilder, density: number): Scenery {
 
   // Skyline beyond the playable blocks.
   const far: Block[] = [];
-  for (let i = 0; i < 130 * density; i++) {
+  for (let i = 0; i < (plan.skyline ? 130 * density : 0); i++) {
     const a = random() * TAU, r = 640 + random() * 380, h = 40 + random() * 130;
     far.push({ x: Math.cos(a) * r - 50, y: h / 2, z: Math.sin(a) * r + 180, hx: 12 + random() * 14, hy: h / 2, hz: 12 + random() * 14, yaw: 0, look: [random(), random() * 0.6, random(), random()], color: new Color(0x2a3040), near: { d: 999, i: 0 } });
   }
-  group.add(blockMesh(far.filter((f) => nearest(path, f.x, f.z).d > 340), 'city'));
+  if (far.length) group.add(blockMesh(far.filter((f) => nearest(path, f.x, f.z).d > 340), 'city'));
 
   // Rooftop beacons and plant.
   const tall = blocks.filter((k) => k.hy > 24);
@@ -170,7 +185,7 @@ export function tokyo(b: TrackBuilder, density: number): Scenery {
 
   // Expressway decks crossing overhead.
   const deck: BufferGeometry[] = [], rail: BufferGeometry[] = [];
-  for (const f of [0.13, 0.46, 0.83]) {
+  for (const f of plan.decks) {
     const s = f * path.length, i = path.indexAt(s), yaw = path.headingAt(s), y = path.py[i] + 8.4;
     path.pointAt(s, 0, p);
     deck.push(place(new BoxGeometry(150, 1.5, 12), 0, y, 0, 0, yaw).translate(p.x, 0, p.z));
@@ -188,9 +203,20 @@ export function tokyo(b: TrackBuilder, density: number): Scenery {
   return { group, solids, update: (t) => { time.value = t; } };
 }
 
-export function touge(b: TrackBuilder, terrain: Terrain, density: number): Scenery {
-  const { path } = b, group = new Group(), random = rng(86);
-  b.road(); b.barriers('rail'); b.tunnels(0x7c776e); b.startGantry();
+/** Ground and forest of a mountain road. The defaults are Akuma Pass. */
+export interface HillLook {
+  grass: [string, string]; trees: number; rocks: number;
+  /** Nearest tree to the barrier, m, and the share of conifers. */
+  gap: number; pines: number;
+  /** Size of the blocks that are culled together, m. */
+  cell?: number;
+  leaf(random: () => number, pine: boolean): Color;
+  keepOut?(x: number, z: number): boolean;
+}
+const AKUMA: HillLook = { grass: ['vec3(.028, .042, .022)', 'vec3(.07, .075, .035)'], trees: 9000, rocks: 900, gap: 6.5, pines: 0.7, leaf: (random) => new Color().setHSL(0.29 + random() * 0.09, 0.3, 0.07 + random() * 0.07) };
+
+export function hills(b: TrackBuilder, terrain: Terrain, density: number, group: Group, random: () => number, look = AKUMA): void {
+  const { path } = b, verge = path.wall + 0.7;
 
   const { positions, indices } = terrain.mesh(), g = new BufferGeometry();
   g.setAttribute('position', new BufferAttribute(positions, 3));
@@ -205,40 +231,77 @@ export function touge(b: TrackBuilder, terrain: Terrain, density: number): Scene
     s.fragmentShader = s.fragmentShader.replace('#include <common>', '#include <common>\nvarying float vFar; varying vec3 vW; varying float vUp; uniform sampler2D tNoise;')
       .replace('#include <color_fragment>', `
         vec4 a = texture2D(tNoise, vW.xz * .02), c = texture2D(tNoise, vW.xz * .13), r = texture2D(tNoise, (vW.xy + vW.zy) * vec2(.05, .13));
-        vec3 grass = mix(vec3(.028, .042, .022), vec3(.07, .075, .035), a.r * .6 + c.r * .5), rock = mix(vec3(.06, .058, .055), vec3(.15, .14, .13), r.r * r.a);
+        vec3 grass = mix(${look.grass[0]}, ${look.grass[1]}, a.r * .6 + c.r * .5), rock = mix(vec3(.06, .058, .055), vec3(.15, .14, .13), r.r * r.a);
         vec3 gravel = vec3(.12, .112, .1) * (.6 + .6 * c.b);
         float steep = smoothstep(.86, .7, vUp + (c.r - .5) * .12);
-        diffuseColor.rgb = mix(mix(grass, rock, steep), gravel, smoothstep(9.5, 7.2, vFar + (c.g - .5) * 2.));`);
+        diffuseColor.rgb = mix(mix(grass, rock, steep), gravel, smoothstep(${(verge + 2.3).toFixed(2)}, ${verge.toFixed(2)}, vFar + (c.g - .5) * 2.));`);
   };
+  mat.customProgramCacheKey = () => `hills-${look.grass.join()}-${verge}`;
   const ground = new Mesh(g, mat);
   ground.receiveShadow = true;
   group.add(ground);
 
   // Forest
   const pine: InstanceSpec[] = [], round: InstanceSpec[] = [], rocks: InstanceSpec[] = [], span = (terrain.size - 1) * terrain.cell;
-  for (let k = 0; k < 9000 * density; k++) {
+  for (let k = 0; k < look.trees * density; k++) {
     const x = terrain.originX + random() * span, z = terrain.originZ + random() * span, d = terrain.roadDistAt(x, z);
-    if (d < path.wall + 6.5 || noise2(x / 55, z / 55) < -0.42 || (d > 130 && random() < 0.55)) continue;
-    const s = 0.75 + random() * 0.75, c = new Color().setHSL(0.29 + random() * 0.09, 0.3, 0.07 + random() * 0.07);
-    (random() < 0.7 ? pine : round).push({ x, y: terrain.heightAt(x, z) - 0.3, z, yaw: random() * TAU, sx: s, sy: s * (0.85 + random() * 0.4), sz: s, color: c });
+    if (d < path.wall + look.gap || noise2(x / 55, z / 55) < -0.42 || (d > 130 && random() < 0.55) || look.keepOut?.(x, z)) continue;
+    const s = 0.75 + random() * 0.75, isPine = random() < look.pines, c = look.leaf(random, isPine);
+    (isPine ? pine : round).push({ x, y: terrain.heightAt(x, z) - 0.3, z, yaw: random() * TAU, sx: s, sy: s * (0.85 + random() * 0.4), sz: s, color: c });
   }
-  for (let k = 0; k < 900 * density; k++) {
+  for (let k = 0; k < look.rocks * density; k++) {
     const x = terrain.originX + random() * span, z = terrain.originZ + random() * span, d = terrain.roadDistAt(x, z);
-    if (d < path.wall + 4 || d > 70) continue;
+    if (d < path.wall + 4 || d > 70 || look.keepOut?.(x, z)) continue;
     const s = 0.5 + random() ** 3 * 3.4;
     rocks.push({ x, y: terrain.heightAt(x, z), z, yaw: random() * TAU, sx: s * 1.3, sy: s, sz: s, color: new Color(0x5b5a58).multiplyScalar(0.5 + random() * 0.4) });
   }
-  const leaf = new MeshStandardMaterial({ color: 0xffffff, roughness: 1, flatShading: true });
-  const conifer = merge([[2.1, 3.4, 2.6], [1.65, 3.1, 4.5], [1.15, 2.8, 6.3]].map(([r, h, y]) => new ConeGeometry(r, h, 7, 1, true).translate(0, y, 0)).concat(new CylinderGeometry(0.16, 0.24, 2, 5).translate(0, 0.8, 0) as never));
-  const blob = (r: number, x: number, y: number, z: number) => new IcosahedronGeometry(r, 1).translate(x, y, z);
-  const broad = merge([blob(1.7, 0, 4.1, 0), blob(1.25, 1.1, 3.4, 0.4), blob(1.2, -0.9, 3.5, -0.6), new CylinderGeometry(0.15, 0.25, 3, 5).translate(0, 1.4, 0)]);
-  group.add(instances(conifer, leaf, pine, { cell: 130 }), instances(broad, leaf, round, { cell: 130 }));
+  const leaf = new MeshStandardMaterial({ color: 0xffffff, roughness: 1 }), cell = look.cell ?? 130;
+  // Foliage drawn with the side of a pencil: dabs of light on top, strokes in the shade, and a bark-coloured trunk.
+  leaf.onBeforeCompile = (s) => {
+    s.uniforms.tNoise = { value: noiseTexture() };
+    s.vertexShader = s.vertexShader.replace('#include <common>', '#include <common>\nvarying vec3 vP; varying vec3 vNo;').replace('#include <begin_vertex>', '#include <begin_vertex>\nvP = position; vNo = normal;');
+    s.fragmentShader = s.fragmentShader.replace('#include <common>', `#include <common>\nvarying vec3 vP; varying vec3 vNo;\n${SKETCH_GLSL}`)
+      .replace('#include <color_fragment>', `#include <color_fragment>
+        float trunk = step(length(vP.xz), .3) * step(vP.y, 2.75);
+        vec3 no = normalize(vNo);
+        float dab = texture2D(tNoise, vec2(atan(vP.x, vP.z) * .32, vP.y * .17)).r * .6 + texture2D(tNoise, vP.zy * .31 + vP.x * .2).r * .4;
+        diffuseColor.rgb *= mix(.55, 1.5, smoothstep(.34, .66, dab + no.y * .16));
+        diffuseColor.rgb *= 1. - .38 * hatch(vP * .22, no, 26.) * smoothstep(.45, -.4, no.y);
+        diffuseColor.rgb = mix(diffuseColor.rgb, vec3(.05, .038, .03), trunk);`);
+  };
+  // Three grades of each tree: full crowns by the road, simple ones where only the outline shows.
+  const conifer = (n: number) => merge([[2.1, 3.4, 2.6], [1.65, 3.1, 4.5], [1.15, 2.8, 6.3]].map(([r, h, y]) => new ConeGeometry(r, h, n, 1, true).translate(0, y, 0)).concat(new CylinderGeometry(0.16, 0.24, 2, 5).translate(0, 0.8, 0) as never));
+  const blob = (r: number, x: number, y: number, z: number, n: number) => {
+    const g = new IcosahedronGeometry(r, n), at = g.getAttribute('position');
+    for (let i = 0; i < at.count; i++) g.getAttribute('normal').setXYZ(i, at.getX(i) / r, at.getY(i) / r, at.getZ(i) / r);
+    return g.translate(x, y, z);
+  };
+  const broad = (n: number) => merge([blob(1.7, 0, 4.1, 0, n), blob(1.25, 1.1, 3.4, 0.4, n), blob(1.2, -0.9, 3.5, -0.6, n), new CylinderGeometry(0.15, 0.25, 3, 5).translate(0, 1.4, 0)]);
+  for (const [from, to, sides, detail] of [[0, 34, 14, 3], [34, 64, 7, 1], [64, 1e9, 5, 0]]) {
+    const near = (t: InstanceSpec) => { const d = terrain.roadDist[Math.round((t.z - terrain.originZ) / terrain.cell) * terrain.size + Math.round((t.x - terrain.originX) / terrain.cell)] ?? 999; return d >= from && d < to; };
+    group.add(instances(conifer(sides), leaf, pine.filter(near), { cell }), instances(broad(detail), leaf, round.filter(near), { cell }));
+  }
   const stone = new IcosahedronGeometry(1, 1), sp = stone.getAttribute('position');
   for (let i = 0; i < sp.count; i++) { const n = 0.8 + 0.35 * noise2(sp.getX(i) * 2.1 + 4, sp.getY(i) * 2.1 + sp.getZ(i) * 1.7); sp.setXYZ(i, sp.getX(i) * n, sp.getY(i) * n, sp.getZ(i) * n); }
   stone.computeVertexNormals();
   group.add(instances(stone, new MeshStandardMaterial({ color: 0xffffff, roughness: 0.95, flatShading: true }), rocks, { cell: 130 }));
+}
 
-  // Lone sodium lamps at the hairpins.
+export function touge(b: TrackBuilder, terrain: Terrain, density: number): Scenery {
+  const { path } = b, group = new Group(), random = rng(86);
+  b.road(); b.barriers('rail'); b.tunnels(0x7c776e); b.startGantry();
+  hills(b, terrain, density, group, random);
+  hairpinLamps(b, group, 0xffa552);
+  torii(path, group, [0.095, 0.44]);
+  ranges(group, [[760, 190, 0x0d1424, 3], [1050, 330, 0x131c33, 11]]);
+  town(group, random);
+  return { group, solids: [], update: () => undefined };
+}
+
+/** Lone lamps at the hairpins. */
+export function hairpinLamps(b: TrackBuilder, group: Group, color: number): void {
+  const { path } = b;
+
   const lampSpecs: InstanceSpec[] = [], p = { x: 0, y: 0, z: 0 };
   let lastS = -99;
   for (let i = 0; i < path.count; i++) {
@@ -252,11 +315,14 @@ export function touge(b: TrackBuilder, terrain: Terrain, density: number): Scene
     b.lamps.push({ x: p.x, y: p.y + 6.6, z: p.z, s });
   }
   group.add(instances(merge([new CylinderGeometry(0.08, 0.13, 7.2, 8).translate(0, 3.6, 0), place(new CylinderGeometry(0.05, 0.05, 2.2, 6), 1.1, 7.15, 0, 0, 0, Math.PI / 2)]), new MeshStandardMaterial({ color: 0x4a4f55, roughness: 0.7 }), lampSpecs));
-  group.add(instances(place(new BoxGeometry(0.7, 0.07, 0.26), 2.1, 7.05, 0), glow(0xffa552, 5), lampSpecs));
+  group.add(instances(place(new BoxGeometry(0.7, 0.07, 0.26), 2.1, 7.05, 0), glow(color, 5), lampSpecs));
+}
 
-  // Torii gates over the road, with lanterns.
+/** Torii gates over the road, with lanterns. */
+export function torii(path: TrackPath, group: Group, at: number[]): void {
+  const p = { x: 0, y: 0, z: 0 };
   const wood: BufferGeometry[] = [], lantern: BufferGeometry[] = [];
-  for (const f of [0.095, 0.44]) {
+  for (const f of at) {
     const s = f * path.length, yaw = path.headingAt(s), w = path.wall + 1.2;
     path.pointAt(s, 0, p);
     const put = (geo: BufferGeometry, list: BufferGeometry[]) => list.push(geo.rotateY(yaw).translate(p.x, p.y, p.z));
@@ -269,9 +335,11 @@ export function touge(b: TrackBuilder, terrain: Terrain, density: number): Scene
     put(new BoxGeometry(w * 2 + 0.8, 0.36, 0.34).translate(0, 6.4, 0), wood);
   }
   group.add(new Mesh(merge(wood), new MeshStandardMaterial({ color: 0xb23422, roughness: 0.6, emissive: 0x3a0a04, emissiveIntensity: 0.5 })), new Mesh(merge(lantern), glow(0xffb060, 3)));
+}
 
-  // Mountain ranges on the horizon, and a town far below.
-  for (const [radius, height, color, seed] of [[760, 190, 0x0d1424, 3], [1050, 330, 0x131c33, 11]] as const) {
+/** Mountain ranges on the horizon: [radius, height, colour, seed]. */
+export function ranges(group: Group, list: [number, number, number, number][], x0 = 0, z0 = 0): void {
+  for (const [radius, height, color, seed] of list) {
     const pos: number[] = [], idx: number[] = [], n = 160;
     for (let i = 0; i <= n; i++) {
       const a = (i / n) * TAU, x = Math.cos(a), z = Math.sin(a);
@@ -282,8 +350,13 @@ export function touge(b: TrackBuilder, terrain: Terrain, density: number): Scene
     const range = new BufferGeometry();
     range.setAttribute('position', new Float32BufferAttribute(pos, 3));
     range.setIndex(idx);
+    range.translate(x0, 0, z0);
     group.add(new Mesh(range, new MeshBasicMaterial({ color, side: DoubleSide, fog: false })));
   }
+}
+
+/** Lights of a town far below. */
+export function town(group: Group, random: () => number): void {
   const town: number[] = [], tint: number[] = [];
   for (let i = 0; i < 700; i++) {
     const a = 2.1 + random() * 1.5, r = 560 + random() * 190;
@@ -295,7 +368,6 @@ export function touge(b: TrackBuilder, terrain: Terrain, density: number): Scene
   tg.setAttribute('position', new Float32BufferAttribute(town, 3));
   tg.setAttribute('color', new Float32BufferAttribute(tint, 3));
   group.add(new Points(tg, new PointsMaterial({ size: 2.1, sizeAttenuation: false, vertexColors: true, fog: false })));
-  return { group, solids: [], update: () => undefined };
 }
 
 export function industrial(b: TrackBuilder, density: number): Scenery {

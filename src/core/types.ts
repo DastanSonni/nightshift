@@ -1,5 +1,7 @@
-export type CarId = 'kaze' | 'hachi' | 'brute' | 'vanta';
-export type TrackId = 'tokyo' | 'touge' | 'industrial';
+export type CarId = 'kaze' | 'hachi' | 'brute' | 'vanta' | 'tsuki' | 'adler' | 'bison' | 'velluto' | 'haneul';
+export type TrackId = 'tokyo' | 'touge' | 'industrial' | 'spa' | 'shuto' | 'momiji';
+/** Hour a track is lit for. */
+export type TimeId = 'dusk' | 'midnight' | 'predawn';
 export type ModeId = 'circuit' | 'touge' | 'drift' | 'timeattack' | 'freeroam';
 export type WeatherId = 'clear' | 'rain' | 'fog';
 export type Personality = 'aggressive' | 'balanced' | 'defensive' | 'drifter';
@@ -60,6 +62,8 @@ export interface CarDef {
   dims: CarDims;
   sound: { cylinders: number; growl: number; turbo: number };
   defaultColor: string;
+  /** Paints this car was drawn in; offered first in the garage. */
+  palette?: string[];
 }
 
 export interface VisualTuning {

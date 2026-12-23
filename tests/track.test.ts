@@ -44,8 +44,8 @@ describe.each(TRACK_ORDER)('track %s', (id) => {
   });
 });
 
-it('mountain terrain stays below the tarmac', () => {
-  const path = new TrackPath(TRACKS.touge), terrain = new Terrain(path);
+it.each(TRACK_ORDER.filter((id) => !TRACKS[id].flat))('terrain stays below the tarmac on %s', (id) => {
+  const path = new TrackPath(TRACKS[id]), terrain = new Terrain(path);
   const p = { x: 0, y: 0, z: 0 };
   let worst = -Infinity;
   for (let s = 0; s < path.length; s += 2) {

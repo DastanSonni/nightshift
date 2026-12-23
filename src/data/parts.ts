@@ -28,12 +28,15 @@ export const BODY_COLORS = ['#e9ecf2', '#1f4fd8', '#a3161f', '#f08a1c', '#f2c318
 export const RIM_COLORS = ['#c9ced6', '#2b2e34', '#b08a3c', '#f3f4f6', '#a8322d', '#3d6fd1'];
 export const NEON_COLORS = ['', '#38d6ff', '#ff3fa4', '#7dff5a', '#ff8a2a', '#9a5bff', '#f4f7ff'];
 
+/** What each car leaves the factory with: rim colour, rim, spoiler, exhaust. */
+const STOCK: Record<CarId, [string, number, number, number]> = {
+  hachi: ['#2b2e34', 2, 1, 0], kaze: ['#c9ced6', 0, 2, 3], brute: ['#c9ced6', 2, 0, 1], vanta: ['#c9ced6', 1, 0, 2],
+  tsuki: ['#c9ced6', 0, 2, 3], haneul: ['#c9ced6', 4, 1, 1], bison: ['#2b2e34', 3, 1, 1], adler: ['#c9ced6', 1, 0, 2], velluto: ['#b08a3c', 2, 1, 2],
+};
+
 export function defaultVisual(id: CarId): VisualTuning {
-  return {
-    body: CARS[id].defaultColor, rimColor: id === 'hachi' ? '#2b2e34' : '#c9ced6', rim: { hachi: 2, kaze: 0, brute: 2, vanta: 1 }[id],
-    spoiler: id === 'kaze' ? 2 : id === 'hachi' ? 1 : 0, frontBumper: 0, rearBumper: 0,
-    exhaust: { hachi: 0, kaze: 3, brute: 1, vanta: 2 }[id], lowering: 0.3, tint: 0.5, neon: '',
-  };
+  const [rimColor, rim, spoiler, exhaust] = STOCK[id];
+  return { body: CARS[id].defaultColor, rimColor, rim, spoiler, frontBumper: 0, rearBumper: 0, exhaust, lowering: 0.3, tint: 0.5, neon: '' };
 }
 
 export function defaultSetup(id: CarId): CarSetup {

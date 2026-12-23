@@ -32,6 +32,12 @@ export function noiseTexture(): DataTexture {
   return noiseTex;
 }
 
+/** Between the white line and the barrier of a permanent circuit: a tarmac strip, mown grass in bands, then gravel. */
+const CIRCUIT = `float off = abs(lat) - uRoad.x, cut = smoothstep(1.55, 1.75, off + (n2.r - .5) * .25);
+        vec3 lawn = mix(vec3(.035, .062, .022), vec3(.062, .1, .034), step(.5, fract(along / 11.))) * (.7 + .6 * n2.g) * (.8 + .4 * n1.r);
+        vec3 stones = vec3(.17, .155, .13) * (.6 + .7 * n2.b);
+        tar = mix(tar, mix(lawn, stones, smoothstep(3.9, 4.2, off + (n1.g - .5) * .5)), cut); paint *= 1. - cut;`;
+
 /** Live values every ground shader reads. */
 export interface SurfaceUniforms {
   uWet: { value: number };
@@ -72,7 +78,7 @@ export function roadMaterial(def: TrackDef, length: number, mirror: WetReflectio
         // Two dark tyre lanes polished into each side of the road.
         tar *= 1. - .22 * (smoothstep(1.3, .3, abs(abs(lat) - uRoad.x * .46 - .9)) + smoothstep(1.1, .2, abs(abs(lat) - uRoad.x * .46 + .9))) * .8;
         paint = band(abs(lat), uRoad.x - .32, .075);
-        ${def.flat
+        ${def.circuit ? CIRCUIT : def.flat
     ? 'paint = max(paint, band(lat, 0., .06) * step(fract(along / 9.), .5)); paint = max(paint, band(abs(lat), uRoad.x * .5, .05) * step(fract(along / 9. + .5), .28));'
     : 'float twin = max(band(lat, .13, .05), band(lat, -.13, .05)); paint = max(paint, twin); pc = mix(pc, vec3(.75, .42, .06), step(abs(lat), .5));'}
         float d0 = min(along, uRoad.y - along);
@@ -93,7 +99,7 @@ export function roadMaterial(def: TrackDef, length: number, mirror: WetReflectio
         float wear = smoothstep(.2, .55, n2.r * .5 + n1.g * .35 + .12);
         paint *= wear * .85;
         diffuseColor.rgb = mix(tar, pc, paint);
-        float wet = uWet * (1. - tunnel * .85);
+        float wet = uWet * (1. - tunnel * .85)${def.circuit && kind === 'track' ? ' * (1. - cut * .8)' : ''};
         float puddle = smoothstep(.56 - wet * .16, .66 - wet * .1, n3.r * .55 + n1.r * .45) * smoothstep(.02, .4, wet);
         float damp1 = clamp(wet * .75 + puddle, 0., 1.);
         diffuseColor.rgb *= mix(1., .48, damp1);`)
@@ -112,7 +118,7 @@ export function roadMaterial(def: TrackDef, length: number, mirror: WetReflectio
             vec2 d = vec2(along - k * uRoad.z, lat - side * (uRoad.x - 1.6));
             pool += uLamp / (1. + dot(d, d) * .035 + pow(dot(d, d) * .009, 2.));
           }
-          outgoingLight += diffuseColor.rgb * pool * ${def.id === 'industrial' ? '3.4' : '2.3'} * (1. - tunnel);
+          outgoingLight += diffuseColor.rgb * pool * ${def.id === 'industrial' ? '3.4' : def.circuit ? '3.6' : '2.3'} * (1. - tunnel);
         }
         outgoingLight += diffuseColor.rgb * tunnel * vec3(1.1, .84, .53) * (1.05 + .4 * cos(along * .785));
         ` : 'outgoingLight += diffuseColor.rgb * uLamp * .4;'}

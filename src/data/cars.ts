@@ -49,6 +49,66 @@ export const CARS: Record<CarId, CarDef> = {
     dims: { length: 4.56, width: 1.98, wheelbase: 2.68, axleOffset: 0, trackWidth: 1.68, wheelRadius: 0.345, wheelWidth: 0.3 },
     sound: { cylinders: 10, growl: 0.6, turbo: 0.3 },
   },
+  tsuki: {
+    id: 'tsuki', name: 'Tsuki GT-4', kind: 'Japanese street sedan',
+    blurb: 'Four doors, one turbo and a rear end that asks to be let go. Built for sliding between lamp posts.',
+    price: 6000, repRequired: 0, defaultColor: '#b9c1cb', palette: ['#b9c1cb', '#1d2f5e', '#eeeae0'],
+    spec: {
+      mass: 1340, enginePower: 228, torque: 400, maxSpeed: 242, acceleration: 0.79, brakePower: 11,
+      steeringSensitivity: 1.1, grip: 1.18, driftFactor: 1.22, suspensionStiffness: 2.25, rideHeight: 0.14,
+      rearDrive: 1, gears: 6, shiftTime: 0.17, idleRpm: 900, redline: 8000, nitroCapacity: 100, nitroPower: 1,
+    },
+    dims: { length: 4.5, width: 1.8, wheelbase: 2.68, axleOffset: 0.0, trackWidth: 1.54, wheelRadius: 0.335, wheelWidth: 0.25 },
+    sound: { cylinders: 6, growl: 0.45, turbo: 0.85 },
+  },
+  haneul: {
+    id: 'haneul', name: 'Haneul GT', kind: 'Korean sport sedan',
+    blurb: 'All-wheel drive, clean air and one unbroken line of light. Good at everything, bad at nothing.',
+    price: 22000, repRequired: 250, defaultColor: '#7fc4e8', palette: ['#7fc4e8', '#c3c9d0', '#f4c51c'],
+    spec: {
+      mass: 1590, enginePower: 292, torque: 520, maxSpeed: 266, acceleration: 0.81, brakePower: 11.8,
+      steeringSensitivity: 1.03, grip: 1.24, driftFactor: 1, suspensionStiffness: 2.35, rideHeight: 0.13,
+      rearDrive: 0.75, gears: 8, shiftTime: 0.11, idleRpm: 850, redline: 7000, nitroCapacity: 112, nitroPower: 1.05,
+    },
+    dims: { length: 4.72, width: 1.88, wheelbase: 2.86, axleOffset: 0.02, trackWidth: 1.62, wheelRadius: 0.35, wheelWidth: 0.26 },
+    sound: { cylinders: 6, growl: 0.4, turbo: 0.5 },
+  },
+  bison: {
+    id: 'bison', name: 'Bison 454', kind: 'American muscle sedan',
+    blurb: 'A family car in the sense that everyone in it will be screaming. Point it down a straight and hold on.',
+    price: 34000, repRequired: 650, defaultColor: '#b01c1c', palette: ['#b01c1c', '#17181b', '#c4501a'],
+    spec: {
+      mass: 1860, enginePower: 418, torque: 840, maxSpeed: 278, acceleration: 0.77, brakePower: 10,
+      steeringSensitivity: 0.86, grip: 1.17, driftFactor: 1.1, suspensionStiffness: 1.85, rideHeight: 0.16,
+      rearDrive: 1, gears: 6, shiftTime: 0.2, idleRpm: 720, redline: 6300, nitroCapacity: 112, nitroPower: 1.15,
+    },
+    dims: { length: 5.0, width: 1.98, wheelbase: 2.98, axleOffset: -0.02, trackWidth: 1.66, wheelRadius: 0.362, wheelWidth: 0.3 },
+    sound: { cylinders: 8, growl: 1, turbo: 0.1 },
+  },
+  adler: {
+    id: 'adler', name: 'Adler V8 T', kind: 'German performance sedan',
+    blurb: 'Twin-turbo V8 in a tailored suit. The faster the road, the calmer it gets.',
+    price: 52000, repRequired: 1100, defaultColor: '#3d4249', palette: ['#3d4249', '#173a2c', '#2c5386'],
+    spec: {
+      mass: 1760, enginePower: 392, torque: 720, maxSpeed: 298, acceleration: 0.8, brakePower: 12.4,
+      steeringSensitivity: 0.94, grip: 1.29, driftFactor: 0.82, suspensionStiffness: 2.5, rideHeight: 0.13,
+      rearDrive: 0.7, gears: 8, shiftTime: 0.1, idleRpm: 780, redline: 7200, nitroCapacity: 100, nitroPower: 1.08,
+    },
+    dims: { length: 4.86, width: 1.93, wheelbase: 2.93, axleOffset: 0.0, trackWidth: 1.66, wheelRadius: 0.36, wheelWidth: 0.28 },
+    sound: { cylinders: 8, growl: 0.7, turbo: 0.55 },
+  },
+  velluto: {
+    id: 'velluto', name: 'Velluto Q', kind: 'Italian grand tourer',
+    blurb: 'Drawn first, engineered second, and somehow quicker for it. The V8 sings above seven thousand.',
+    price: 70000, repRequired: 1500, defaultColor: '#6d1424', palette: ['#6d1424', '#123c2e', '#efe6d0'],
+    spec: {
+      mass: 1650, enginePower: 412, torque: 650, maxSpeed: 306, acceleration: 0.8, brakePower: 12.5,
+      steeringSensitivity: 1.06, grip: 1.28, driftFactor: 0.96, suspensionStiffness: 2.3, rideHeight: 0.13,
+      rearDrive: 0.9, gears: 8, shiftTime: 0.1, idleRpm: 900, redline: 8200, nitroCapacity: 95, nitroPower: 1.1,
+    },
+    dims: { length: 4.94, width: 1.92, wheelbase: 2.96, axleOffset: 0.03, trackWidth: 1.64, wheelRadius: 0.36, wheelWidth: 0.28 },
+    sound: { cylinders: 8, growl: 0.65, turbo: 0.2 },
+  },
 };
 
-export const CAR_ORDER: CarId[] = ['hachi', 'kaze', 'brute', 'vanta'];
+export const CAR_ORDER: CarId[] = ['hachi', 'kaze', 'tsuki', 'haneul', 'brute', 'bison', 'adler', 'velluto', 'vanta'];

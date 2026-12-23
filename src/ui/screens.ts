@@ -25,7 +25,7 @@ export interface GameApi {
   redraw(): void;
   persist(): void;
   start(config: RaceConfig): void;
-  previewCar(id: CarId): void;
+  previewCar(id: CarId, body?: string): void;
   previewVisual(v: VisualTuning | null): void;
   settingsChanged(): void;
   resetProgress(): void;
@@ -72,7 +72,7 @@ export function mainMenu(g: GameApi): Screen {
     entry('DRIFT MODE', 'Two minutes, as sideways as you dare', () => setMode('drift')),
     entry('GARAGE', `Tune the ${CARS[g.save.car].name}`, () => g.go('garage')),
     entry('CAR SELECT', `${g.save.cars.length} of ${CAR_ORDER.length} owned`, () => g.go('cars')),
-    entry('TRACK SELECT', 'Tokyo, the pass, the docks', () => g.go('tracks')),
+    entry('TRACK SELECT', 'Six roads, from the Bayshore to Spa', () => g.go('tracks')),
     entry('SETTINGS', 'Graphics, sound, driving', () => g.go('settings')));
   // The lane marker slides to whichever item is active, like a car changing lanes.
   const marker = h('i', { class: 'marker' });
@@ -152,22 +152,28 @@ function specSheet(s: VehicleSpec, base = s): HTMLElement {
   }));
 }
 
-let browsing: CarId | null = null;
+let browsing: CarId | null = null, tried: { id: CarId; color: string } | null = null;
 export function cars(g: GameApi): Screen {
   const id = browsing ?? g.save.car, car = CARS[id], owned = g.progress.owns(id), open = g.progress.carUnlocked(id), i = CAR_ORDER.indexOf(id);
   const mine = tunedSpec(CARS[g.save.car].spec, g.save.setups[g.save.car]), spec = tunedSpec(car.spec, g.save.setups[id]), other = id !== g.save.car, d = rating(spec) - rating(mine), short = car.price - g.save.credits;
   const look = (d: number) => { browsing = CAR_ORDER[(i + d + CAR_ORDER.length) % CAR_ORDER.length]; g.previewCar(browsing); g.sound('pick'); g.redraw(); };
   const back = () => { browsing = null; g.previewCar(g.save.car); g.go('main'); };
+  // The colours it leaves the factory in. Trying one on is free; it stays only on a car you own.
+  const set = g.save.setups[id], worn = tried?.id === id ? tried.color : set.visual.body;
+  const colours = car.palette ? h('div', { class: 'swatches factory', role: 'group', 'aria-label': 'Factory colours' }, car.palette.map((c) => h('button', { class: 'swatch', style: `--c:${c}`, 'aria-label': c, 'aria-pressed': String(worn === c), 'data-key': `col${c}`, onclick: () => {
+    if (owned) { set.visual.body = c; g.persist(); } else tried = { id, color: c };
+    g.sound('pick'); g.previewCar(id, c); g.redraw();
+  } }))) : null;
   const act = owned
     ? h('button', { class: 'go', 'data-first': true, 'data-key': 'act', onclick: () => { g.save.car = id; g.persist(); g.sound('pick'); g.toast(`${car.name} selected`); back(); } }, id === g.save.car ? 'Keep this car' : 'Select this car')
     : open
-      ? h('button', { class: 'go', 'data-first': true, 'data-key': 'act', onclick: () => { if (g.progress.buyCar(id)) { g.sound('buy'); g.toast(`${car.name} is yours`); g.redraw(); } else { g.sound('deny'); g.toast(`You need ${money(car.price - g.save.credits)} more`); } } }, `Buy for ${money(car.price)}`)
+      ? h('button', { class: 'go', 'data-first': true, 'data-key': 'act', onclick: () => { if (g.progress.buyCar(id)) { if (tried?.id === id) { set.visual.body = tried.color; g.persist(); } g.sound('buy'); g.toast(`${car.name} is yours`); g.redraw(); } else { g.sound('deny'); g.toast(`You need ${money(car.price - g.save.credits)} more`); } } }, `Buy for ${money(car.price)}`)
       : h('button', { class: 'go locked', disabled: true }, `Unlocks at ${car.repRequired.toLocaleString('en-US')} rep`);
   return {
     back,
     el: h('section', { class: 'screen cars' }, header(g, 'Car select', back),
       h('button', { class: 'arrow prev', 'data-key': 'prev', 'aria-label': 'Previous car', onclick: () => look(-1) }, '‹'), h('button', { class: 'arrow next', 'data-key': 'next', 'aria-label': 'Next car', onclick: () => look(1) }, '›'),
-      h('div', { class: 'car-sheet' }, h('div', { class: 'car-name' }, h('p', null, car.kind), h('h2', null, car.name), h('p', { class: 'lead' }, car.blurb)), h('div', { class: 'compare' }, other ? h('p', null, `Compared with your ${CARS[g.save.car].name}`) : null, specSheet(spec, mine)),
+      h('div', { class: 'car-sheet' }, h('div', { class: 'car-name' }, h('p', null, car.kind), h('h2', null, car.name), h('p', { class: 'lead' }, car.blurb), colours), h('div', { class: 'compare' }, other ? h('p', null, `Compared with your ${CARS[g.save.car].name}`) : null, specSheet(spec, mine)),
         h('div', { class: 'car-act' }, h('div', { class: 'rating' }, String(rating(spec)), h('span', null, 'rating', other && d ? h('em', { class: d > 0 ? '' : 'worse' }, ` ${d > 0 ? '+' : '−'}${Math.abs(d)}`) : null)), act,
           !owned && (!open || short > 0) ? h('p', { class: 'short' }, open ? `${money(short)} short` : `You have ${g.save.rep.toLocaleString('en-US')} rep`) : null))),
   };
@@ -197,7 +203,7 @@ export function garage(g: GameApi): Screen {
     })));
   };
   const content: Record<Tab, () => HTMLElement[]> = {
-    paint: () => [swatches('Body colour', 'body', BODY_COLORS), swatches('Rim colour', 'rimColor', RIM_COLORS), swatches('Underglow', 'neon', NEON_COLORS)],
+    paint: () => [...(CARS[id].palette ? [swatches('Factory colours', 'body', CARS[id].palette!)] : []), swatches('Body colour', 'body', BODY_COLORS), swatches('Rim colour', 'rimColor', RIM_COLORS), swatches('Underglow', 'neon', NEON_COLORS)],
     body: () => (['rim', 'spoiler', 'frontBumper', 'rearBumper', 'exhaust'] as VisualPart[]).map(parts),
     stance: () => [slider('Ride height', 'lowering', 'Tall', 'Slammed'), slider('Window tint', 'tint', 'Clear', 'Limo'), h('p', { class: 'hint' }, 'A lower car rolls less and turns in harder, but feels every bump.')],
     performance: () => PERF_PARTS.map((p) => {
@@ -229,7 +235,7 @@ export function career(g: GameApi): Screen {
       h('div', null, h('h2', null, e.title), h('p', null, e.text)),
       h('div', { class: 'terms' }, h('span', null, `${MODES[e.config.mode].name}, ${TRACKS[e.config.track].name}`), h('span', { class: 'goal' }, e.goal.label), h('span', { class: 'pay' }, state === 'done' ? 'Done. Race again for regular pay' : `${money(e.credits)}, ${e.rep} rep`))));
   };
-  return { back, el: h('section', { class: 'screen career' }, header(g, 'Career', back, 'One night, nine shifts'), h('ol', { class: 'scroll shifts' }, CAREER.map(row))) };
+  return { back, el: h('section', { class: 'screen career' }, header(g, 'Career', back, 'One night, then overtime'), h('ol', { class: 'scroll shifts' }, CAREER.map(row))) };
 }
 
 export function challenges(g: GameApi): Screen {
@@ -244,7 +250,7 @@ export function challenges(g: GameApi): Screen {
           c.top ? h('span', null, `Finish in the top ${c.top}`) : null,
           h('span', { class: 'pay' }, owed ? `${medal ? 'Still to earn' : 'Up to'} ${money(owed)}` : 'Done. Race again for regular pay'))));
   };
-  return { back, el: h('section', { class: 'screen career challenges' }, header(g, 'Challenges', back, 'Nine ways to prove it'), h('ol', { class: 'scroll shifts' }, CHALLENGES.map(row))) };
+  return { back, el: h('section', { class: 'screen career challenges' }, header(g, 'Challenges', back, `${CHALLENGES.length} ways to prove it`), h('ol', { class: 'scroll shifts' }, CHALLENGES.map(row))) };
 }
 
 export function settings(g: GameApi, back: () => void, inRace = false): Screen {

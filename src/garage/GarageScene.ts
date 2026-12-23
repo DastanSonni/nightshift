@@ -10,6 +10,9 @@ import { MIRROR_GLSL } from '../fx/WetReflection';
 import { merge, place } from '../vehicle/BodyBuilder';
 import { VehicleModel } from '../vehicle/VehicleModel';
 
+/** Lamp power for a mid-grey car. */
+const KEY = 50, RIM = 42, FILL = 9;
+
 export type GarageView = 'menu' | 'tune' | 'select';
 
 /** The workshop: a turntable, light tubes and a polished floor. Used by the menu, car select and garage. */
@@ -23,6 +26,9 @@ export class GarageScene {
   private drag = 0;
   private dragY = 0;
   private time = 0;
+  private readonly key: SpotLight;
+  private readonly rim: SpotLight;
+  private readonly fill = new SpotLight(0xdfe8ff, FILL, 18, 0.75, 1, 1.4);
   private reveal = 0;
 
   constructor(private readonly stage: SceneManager) {
@@ -33,14 +39,16 @@ export class GarageScene {
     s.environmentIntensity = 1.05;
     this.buildRoom();
     s.add(this.table);
-    const key = new SpotLight(0xfff0dc, 62, 20, 0.62, 0.8, 1.7);
+    const key = this.key = new SpotLight(0xfff0dc, KEY, 20, 0.62, 0.8, 1.7);
     key.position.set(3.2, 6.4, -3.4);
     key.castShadow = true;
     key.shadow.mapSize.set(1024, 1024);
     key.shadow.bias = -0.0004;
-    const rim = new SpotLight(0x86a6ff, 48, 20, 0.7, 0.9, 1.7);
+    const rim = this.rim = new SpotLight(0x86a6ff, RIM, 20, 0.7, 0.9, 1.7);
     rim.position.set(-4.4, 4.6, 4.6);
-    s.add(key, key.target, rim, rim.target);
+    // A wide soft fill from the viewer's side keeps the lines of the near flank readable.
+    this.fill.position.set(0, 3.4, 6);
+    s.add(key, key.target, rim, rim.target, this.fill, this.fill.target);
   }
 
   private buildRoom(): void {
@@ -128,11 +136,15 @@ export class GarageScene {
     this.model.root.position.y = 0.1;
     this.model.root.rotation.y = spin;
     this.table.add(this.model.root);
+    // Expose for the paint, as a photographer would: white cars need far less light than black ones.
+    const c = new Color(visual.body), light = 1.25 - 0.95 * Math.sqrt(0.3 * c.r + 0.6 * c.g + 0.1 * c.b);
+    this.key.intensity = KEY * light; this.rim.intensity = RIM * light; this.fill.intensity = FILL * light;
+    this.scene.environmentIntensity = 0.75 + 0.35 * light;
     if (changed) this.reveal = 1;
   }
 
   setView(view: GarageView): void { this.view = view; }
-  rotate(dx: number, dy: number): void { this.drag += dx * 0.006; this.dragY = clamp(this.dragY + dy * 0.006, -0.9, 1.6); }
+  rotate(dx: number, dy: number): void { this.drag += dx * 0.006; this.dragY = clamp(this.dragY + dy * 0.008, -0.85, 3.6); }
 
   update(dt: number, camera: PerspectiveCamera): void {
     this.time += dt;
@@ -147,8 +159,10 @@ export class GarageScene {
     o.height = damp(o.height, goal.h + this.dragY, 4, dt);
     o.shiftX = damp(o.shiftX, portrait ? 0 : goal.x, 3, dt);
     o.azimuth = this.angle;
-    const r = o.radius + this.reveal * 1.6, sway = this.view === 'menu' ? Math.sin(this.time * 0.17) * 0.35 : 0;
+    // Raising the view swings it over the car instead of backing away from it.
+    const lift = Math.max(0, o.height - 1.6), r = Math.sqrt(Math.max(o.radius ** 2 - lift ** 2 * 1.6, 9)) + this.reveal * 1.6, sway = this.view === 'menu' ? Math.sin(this.time * 0.17) * 0.35 : 0;
     camera.position.set(Math.sin(o.azimuth) * r, o.height + sway, Math.cos(o.azimuth) * r);
+    this.fill.position.set(Math.sin(o.azimuth + 0.5) * 6, 3.4, Math.cos(o.azimuth + 0.5) * 6);
     camera.up.set(0, 1, 0);
     // Slide the car sideways in frame to leave room for the interface.
     const right = new Vector3(Math.cos(o.azimuth), 0, -Math.sin(o.azimuth));

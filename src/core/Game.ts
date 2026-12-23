@@ -1,4 +1,5 @@
 import { Quaternion, Vector3 } from 'three';
+import type { Mesh, MeshStandardMaterial } from 'three';
 import { AudioManager } from '../audio/AudioManager';
 import { VehicleAudio } from '../audio/VehicleAudio';
 import { CARS } from '../data/cars';
@@ -69,7 +70,10 @@ const RIVALS: { name: string; personality: Personality }[] = [
   { name: 'Goro', personality: 'defensive' }, { name: 'Yui', personality: 'aggressive' }, { name: 'Dante', personality: 'balanced' },
 ];
 /** Cars that make a fair fight for each of the player's cars. */
-const FIELD: Record<CarId, CarId[]> = { hachi: ['hachi', 'kaze'], kaze: ['kaze', 'hachi', 'brute'], brute: ['brute', 'kaze', 'vanta'], vanta: ['vanta', 'brute'] };
+const FIELD: Record<CarId, CarId[]> = {
+  hachi: ['hachi', 'kaze', 'tsuki'], kaze: ['kaze', 'tsuki', 'hachi', 'brute'], tsuki: ['tsuki', 'kaze', 'hachi', 'haneul'], haneul: ['haneul', 'tsuki', 'brute', 'kaze', 'bison'],
+  brute: ['brute', 'haneul', 'bison', 'kaze', 'vanta'], bison: ['bison', 'brute', 'adler', 'haneul'], adler: ['adler', 'velluto', 'bison', 'vanta'], velluto: ['velluto', 'adler', 'vanta', 'bison'], vanta: ['vanta', 'velluto', 'adler', 'brute'],
+};
 const TONES: Record<Tone, [number, number, number]> = { natural: [1, 1, 1], warm: [1.16, 1, 0.8], cold: [0.84, 0.98, 1.2], mono: [1, 1, 1] };
 const STAGE_OFFSET: Record<Difficulty, number> = { rookie: -1, pro: 0, legend: 1 };
 /** Longest wait for shaders to compile in the background, ms. After that the first frame compiles the rest. */
@@ -149,7 +153,7 @@ export class Game implements GameApi {
   persist(): void { this.store.save(); }
   toast(text: string): void { this.ui.toast(text); }
   sound(kind: 'pick' | 'deny' | 'buy'): void { if (kind === 'pick') this.audio.uiPick(); else if (kind === 'deny') this.audio.uiDeny(); else this.audio.purchase(); }
-  previewCar(id: CarId): void { this.garageScene.show(id, this.save.setups[id].visual); }
+  previewCar(id: CarId, body?: string): void { const v = this.save.setups[id].visual; this.garageScene.show(id, body ? { ...v, body } : v); }
   previewVisual(v: VisualTuning | null): void { this.garageScene.show(this.save.car, v ?? this.save.setups[this.save.car].visual); }
 
   settingsChanged(): void {
@@ -243,7 +247,7 @@ export class Game implements GameApi {
     world.builder.raceOnly.visible = config.mode !== 'freeroam';
     const random = rng(config.opponents * 31 + this.save.races);
     const models = sim.vehicles.map((v) => VehicleModel.prepare(new VehicleModel(v.def, v.isPlayer ? setup.visual : this.rivalLook(v, random), {
-      headlight: v.isPlayer, shadows: this.stage.profile.shadowSize > 0, interior: v.isPlayer,
+      headlight: v.isPlayer, shadows: this.stage.profile.shadowSize > 0, interior: v.isPlayer, lod: true,
     })));
     const spot = models[0].spot;
     if (spot && this.stage.profile.headlightShadow) { spot.castShadow = true; spot.shadow.mapSize.set(1024, 1024); spot.shadow.bias = -0.002; spot.shadow.camera.near = 2.2; }
@@ -261,6 +265,8 @@ export class Game implements GameApi {
     // The opening shot plays once; trying the same race again goes straight to it.
     if (!again && !matchMedia('(prefers-reduced-motion: reduce)').matches) this.camera.present(sim.player.road.lat);
     this.updateView(0.016);
+    // Send signs, boards and banners to the graphics card now, not when the first of them comes into view.
+    world.scene.traverse((o) => { for (const m of [(o as Mesh).material ?? []].flat() as MeshStandardMaterial[]) for (const t of [m.map, m.emissiveMap]) if (t) this.stage.renderer.initTexture(t); });
     await Promise.race([
       this.stage.renderer.compileAsync(world.scene, this.stage.camera),
       new Promise((done) => setTimeout(done, COMPILE_LIMIT)),
@@ -439,7 +445,7 @@ export class Game implements GameApi {
       clear: (a, dir, max) => sim.world.clear(a, dir, max),
       cars: sim.vehicles.map((v, i) => ({ position: s.models[i].root.position, rotation: s.models[i].root.quaternion, width: v.def.dims.width, length: v.def.dims.length })),
     });
-    const look = plainLook(s.config.weather), screen = photoScreen({
+    const look = plainLook(s.config.weather, TRACKS[s.config.track].hour), screen = photoScreen({
       camera, look, touch: this.input.touchDevice, effects: stage.canGrade,
       changed: () => this.applyLook(s, look), pick: () => this.sound('pick'), toast: (t) => this.toast(t),
       save: () => void this.savePhoto(s),
@@ -490,7 +496,7 @@ export class Game implements GameApi {
     if (!p) return;
     s.photo = null;
     p.controls.dispose();
-    this.applyLook(s, plainLook(s.config.weather));
+    this.applyLook(s, plainLook(s.config.weather, TRACKS[s.config.track].hour));
     this.stage.setStudio(false);
     const cam = this.stage.camera;
     cam.position.copy(p.from.position);
@@ -530,6 +536,7 @@ export class Game implements GameApi {
       s.board?.();
       this.watchFrameRate(raw);
     }
+    if (s) for (const m of s.models) m.setDistance(m.root.position.distanceTo(this.stage.camera.position));
     this.stage.render(dt);
   }
 

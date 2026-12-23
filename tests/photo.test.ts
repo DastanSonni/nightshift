@@ -3,8 +3,9 @@ import { beforeAll, describe, expect, it } from 'vitest';
 import type { TrackId, WeatherId } from '../src/core/types';
 import { CARS } from '../src/data/cars';
 import { QUALITY } from '../src/data/quality';
-import { TRACK_ORDER } from '../src/data/tracks';
-import { WeatherSystem, type TimeId } from '../src/fx/WeatherSystem';
+import { TRACK_ORDER, TRACKS } from '../src/data/tracks';
+import { WeatherSystem } from '../src/fx/WeatherSystem';
+import type { TimeId } from '../src/core/types';
 import { DISTANCE, PhotoCamera } from '../src/photo/PhotoCamera';
 import { Simulation } from '../src/race/Simulation';
 import { initPhysics } from '../src/vehicle/PhysicsWorld';
@@ -110,7 +111,7 @@ describe('time and weather', () => {
         expect(w.live.uWet.value === 1).toBe(sky === 'rain');
       }
       expect(seen.size).toBe(9);
-      w.setLook(weather, 'midnight');
+      w.setLook(weather, TRACKS[track].hour ?? 'midnight');
       const strip = (t: string) => t.slice(0, t.lastIndexOf(','));
       expect(strip(read(scene, w))).toBe(strip(before));
       expect(rain()).toBe(weather === 'rain' ? 1 : 0);

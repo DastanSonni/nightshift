@@ -100,7 +100,7 @@ export class Simulation {
         if (race.phase === 'countdown') Object.assign(v.controls, { throttle: 0.5 + 0.4 * Math.sin(race.time * 9), brake: 0, steer: 0 });
         else brain.update(dt, this.vehicles, this.pace(racer));
       }
-      physics.mods.offroad = !path.def.flat && Math.abs(v.road.lat) > path.wall + 0.7;
+      physics.mods.offroad = !path.def.flat && Math.abs(v.road.lat) > (path.def.circuit ? path.halfWidth + 1.8 : path.wall + 0.7);
       v.damage.apply(physics.mods);
       physics.mods.draft = this.draftFor(v);
       const nitro = v.nitro.update(dt, v.controls.nitro && race.phase !== 'countdown');

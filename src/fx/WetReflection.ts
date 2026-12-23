@@ -39,6 +39,8 @@ export class WetReflection {
     pos.addScaledVector(normal, -2 * dist);
     look.set(0, 0, -1).transformDirection(camera.matrixWorld);
     look.addScaledVector(normal, -2 * look.dot(normal));
+    // Cars in a race keep a simple body on this layer just for the mirror.
+    cam.layers.enable(2);
     cam.position.copy(pos);
     cam.up.set(0, 1, 0).transformDirection(camera.matrixWorld);
     cam.up.addScaledVector(normal, -2 * cam.up.dot(normal));

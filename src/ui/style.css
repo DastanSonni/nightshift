@@ -104,7 +104,7 @@ dt { color: var(--mute); font-size: 0.88rem; }
 .keys + .hint { margin-top: 14px; }
 
 /* Track select */
-.track-list { flex: 1; min-height: 0; display: grid; grid-auto-rows: 1fr; overflow: auto; }
+.track-list { flex: 1; min-height: 0; display: grid; grid-auto-rows: minmax(min-content, 1fr); overflow: auto; }
 .track-row { display: grid; grid-template-columns: minmax(150px, 0.8fr) 2fr auto; gap: clamp(18px, 4vw, 64px); align-items: center; border-bottom: 1px solid var(--line); padding: 12px 10px; transition: background 0.15s; }
 .track-row:last-child { border: 0; }
 .track-row .track-map { height: clamp(90px, 19vh, 190px); }
@@ -123,6 +123,7 @@ dt { color: var(--mute); font-size: 0.88rem; }
 .prev { left: calc(var(--edge) - 14px); } .next { right: calc(var(--edge) - 14px); }
 .car-sheet { display: grid; grid-template-columns: 1.25fr 1.1fr auto; gap: clamp(20px, 4vw, 64px); align-items: end; }
 .car-name h2 { font: italic 900 clamp(2.5rem, 5.6vw, 5rem)/0.92 var(--body); letter-spacing: -0.045em; margin: 2px 0 8px; }
+.factory { margin-top: 14px; }
 .car-name p:first-child { color: var(--mint); }
 .car-name .lead { color: var(--mute); max-width: 46ch; }
 .car-act { display: grid; gap: 12px; justify-items: end; }

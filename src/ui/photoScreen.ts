@@ -1,13 +1,13 @@
+import type { TimeId } from '../core/types';
 import type { PhotoCamera } from '../photo/PhotoCamera';
 import { DISTANCE, FOV, TILT } from '../photo/PhotoCamera';
 import type { WeatherId } from '../core/types';
-import type { TimeId } from '../fx/WeatherSystem';
 import { h } from './dom';
 import type { Screen } from './UIManager';
 
 export type Tone = 'natural' | 'warm' | 'cold' | 'mono';
 export interface PhotoLook { time: TimeId; weather: WeatherId; brightness: number; glow: number; speed: number; lights: boolean; tone: Tone }
-export const plainLook = (weather: WeatherId): PhotoLook => ({ time: 'midnight', weather, brightness: 1, glow: 1, speed: 0, lights: true, tone: 'natural' });
+export const plainLook = (weather: WeatherId, time: TimeId = 'midnight'): PhotoLook => ({ time, weather, brightness: 1, glow: 1, speed: 0, lights: true, tone: 'natural' });
 
 export interface PhotoScreen extends Screen { /** Bring the controls back after hiding them. */ reveal(): void; update(): void }
 type Tab = 'camera' | 'scene' | 'light';

@@ -54,8 +54,10 @@ export class ParticlePool {
   update(dt: number, drawHeight: number): void {
     const { style: s, pos, vel, look, age } = this, drag = Math.exp(-s.drag * dt);
     this.uniforms.uHeight.value = drawHeight;
+    let live = 0;
     for (let i = 0; i < this.count; i++) {
       if (age[i] >= 1) { look[i * 3 + 1] = 0; continue; }
+      live++;
       age[i] += dt / s.life;
       const k = i * 3, t = Math.min(age[i], 1);
       vel[k] *= drag; vel[k + 2] *= drag;
@@ -65,7 +67,9 @@ export class ParticlePool {
       look[k + 2] += (i % 2 ? 0.5 : -0.5) * dt;
       look[k + 1] = s.alpha * Math.min(1, t * 9) * (1 - t) ** 1.4;
     }
-    for (const n of ['position', 'look', 'tint']) this.points.geometry.getAttribute(n).needsUpdate = true;
+    // Nothing in the air, nothing to send.
+    this.points.visible = live > 0;
+    if (live) for (const n of ['position', 'look', 'tint']) this.points.geometry.getAttribute(n).needsUpdate = true;
   }
 
   clear(): void { this.age.fill(9); }

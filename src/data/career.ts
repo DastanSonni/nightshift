@@ -2,7 +2,7 @@ import type { RaceConfig } from '../core/types';
 
 export interface CareerEvent {
   id: string;
-  /** Clock time of the event; the career is one night, from 23:00 to 05:00. */
+  /** Clock time of the event; the career is one night, from 23:00 to 05:00, then overtime on the new roads. */
   time: string;
   title: string;
   text: string;
@@ -23,4 +23,7 @@ export const CAREER: CareerEvent[] = [
   { id: 'c7', time: '03:10', title: 'Neon in the rain', text: 'Three laps of standing water with the regulars.', config: { mode: 'circuit', track: 'tokyo', weather: 'rain', laps: 3, opponents: 5, difficulty: 'pro' }, goal: { type: 'position', value: 1, label: 'Win the race' }, credits: 14000, rep: 420 },
   { id: 'c8', time: '03:50', title: 'Fog line', text: 'You will hear the other car before you see it.', config: { mode: 'touge', track: 'touge', weather: 'fog', laps: 1, opponents: 1, difficulty: 'legend' }, goal: { type: 'position', value: 1, label: 'Win the battle' }, credits: 18000, rep: 520 },
   { id: 'c9', time: '05:00', title: 'Last shift', text: 'Everyone who is anyone. Sunrise is close.', config: { mode: 'circuit', track: 'industrial', weather: 'rain', laps: 3, opponents: 5, difficulty: 'legend' }, goal: { type: 'position', value: 1, label: 'Win the race' }, credits: 40000, rep: 900 },
+  { id: 'c10', time: '05:30', title: 'Overtime: the bay', text: 'The bridge is empty and the tunnels are loud. Two laps before the trucks come.', config: { mode: 'circuit', track: 'shuto', weather: 'rain', laps: 2, opponents: 5, difficulty: 'pro' }, goal: { type: 'position', value: 2, label: 'Finish in the top 2' }, credits: 22000, rep: 600 },
+  { id: 'c11', time: '06:10', title: 'Overtime: red leaves', text: 'One rival on a road barely wide enough for one car.', config: { mode: 'touge', track: 'momiji', weather: 'clear', laps: 1, opponents: 1, difficulty: 'pro' }, goal: { type: 'position', value: 1, label: 'Win the battle' }, credits: 26000, rep: 650 },
+  { id: 'c12', time: '21:00', title: 'Invited to Spa', text: 'Someone noticed. A real circuit, a real grid, and the hill at Eau Rouge.', config: { mode: 'circuit', track: 'spa', weather: 'clear', laps: 2, opponents: 5, difficulty: 'legend' }, goal: { type: 'position', value: 1, label: 'Win the race' }, credits: 60000, rep: 1200 },
 ];

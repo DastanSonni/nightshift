@@ -133,7 +133,7 @@ describe('playback', () => {
   });
 });
 
-describe.each(['tokyo', 'touge', 'industrial'] as TrackId[])('replay cameras on %s', (track) => {
+describe.each(['tokyo', 'touge', 'industrial', 'spa', 'shuto', 'momiji'] as TrackId[])('replay cameras on %s', (track) => {
   it('keep the car in the picture and themselves out of the walls', () => {
     const { sim, tape } = film(track, 100, 1), { path } = sim, player = new ReplayPlayer(tape, sim.vehicles, path);
     const cam = new PerspectiveCamera(50, 16 / 9, 0.08, 1500), view = new ReplayCamera(cam, path), ndc = new Vector3(), r = { index: 0, s: 0, lat: 0, y: 0 };

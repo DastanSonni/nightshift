@@ -1,4 +1,5 @@
-import type { TrackId, WeatherId } from '../core/types';
+import type { TimeId, TrackId, WeatherId } from '../core/types';
+import { SPA_LINE } from './spa';
 
 /** Corner of a filleted polyline: [x, z, corner radius]. */
 export type Corner = [number, number, number];
@@ -31,6 +32,16 @@ export interface TrackDef {
   medals: [number, number, number];
   driftTargets: [number, number, number];
   flat: boolean;
+  /** Permanent circuit: kerbs, no centre line, and grass between the white line and the barrier. */
+  circuit?: boolean;
+  /** Races start at midnight unless the place is known for another hour. */
+  hour?: TimeId;
+  /** Raised stretches carried by an open bridge instead of a walled viaduct. */
+  bridges?: Range[];
+  /** Level ground beside the road for pits and stands: [from, to, side, width beyond the barrier]. */
+  aprons?: [number, number, -1 | 1, number][];
+  /** Height of the hills around a mountain road, 1 by default. */
+  relief?: number;
 }
 
 export const TRACKS: Record<TrackId, TrackDef> = {
@@ -73,6 +84,43 @@ export const TRACKS: Record<TrackId, TrackDef> = {
     openEdges: [], lampSpacing: 38, lampColor: '#ffa64d', startAt: 0.05,
     defaultWeather: 'clear', laps: 2, medals: [82, 92, 106], driftTargets: [60000, 30000, 12000], flat: true,
   },
+  spa: {
+    id: 'spa', name: 'Spa-Francorchamps', place: 'The Ardennes, Belgium',
+    blurb: 'Down to Eau Rouge, up through Raidillon, and flat out along Kemmel. The great forest circuit under floodlights.',
+    spline: SPA_LINE,
+    halfWidth: 7, shoulder: 5, raised: [], tunnels: [], openEdges: [],
+    lampSpacing: 52, lampColor: '#e4ecff', startAt: 0,
+    defaultWeather: 'clear', laps: 1, medals: [146, 159, 180], driftTargets: [90000, 45000, 18000], flat: false,
+    circuit: true, hour: 'dusk', relief: 0.5,
+    aprons: [[0.95, 1, 1, 40], [0, 0.012, 1, 40], [0.962, 1, -1, 24], [0, 0.02, -1, 24], [0.036, 0.052, 1, 24], [0.104, 0.122, -1, 24], [0.155, 0.185, -1, 24], [0.318, 0.334, 1, 24], [0.53, 0.55, -1, 24], [0.925, 0.945, -1, 24]],
+  },
+  shuto: {
+    id: 'shuto', name: 'Tokyo Night Circuit', place: 'Bayfront expressway',
+    blurb: 'A bridge over the black bay, two tunnels under the towers, and rain on every neon sign. Fast, until it is not.',
+    corners: [
+      [-880, 0, 60], [660, 0, 48], [660, 330, 32], [440, 330, 24], [440, 550, 30], [0, 550, 30], [0, 330, 22],
+      [-220, 330, 24], [-220, 660, 38], [-660, 660, 60], [-880, 440, 70],
+    ],
+    halfWidth: 8.5, shoulder: 1.2, raised: [[0.09, 0.2, 15, 0.035]], tunnels: [[0.505, 0.575], [0.755, 0.83]], bridges: [[0.055, 0.235]],
+    openEdges: [], lampSpacing: 34, lampColor: '#cfe6ff', startAt: 0.012,
+    defaultWeather: 'rain', laps: 1, medals: [127, 141, 161], driftTargets: [70000, 35000, 14000], flat: true,
+  },
+  momiji: {
+    id: 'momiji', name: 'Momiji Touge', place: 'Red maple road, before dawn',
+    blurb: 'A narrow road stacked up a wall of autumn leaves. Hairpin, short burst, hairpin. The valley is full of mist.',
+    spline: [
+      [-300, 0, 262], [-180, 2, 284], [-60, 6, 270], [60, 11, 286], [180, 17, 266], [258, 23, 226], [204, 29, 186],
+      [90, 36, 200], [0, 42, 186], [-48, 47, 148], [6, 52, 116], [110, 58, 130], [204, 64, 114], [256, 69, 72],
+      [194, 74, 38], [90, 80, 50], [18, 85, 28], [-28, 90, -12], [38, 95, -46], [140, 101, -32], [244, 107, -58],
+      [322, 110, -130], [292, 107, -214], [196, 101, -232], [112, 95, -184], [20, 89, -192], [-62, 83, -252],
+      [-164, 75, -242], [-204, 67, -160], [-152, 59, -92], [-192, 51, -22], [-284, 43, -4], [-336, 35, -70],
+      [-424, 26, -48], [-436, 17, 42], [-366, 10, 112], [-394, 4, 196],
+    ],
+    halfWidth: 4.7, shoulder: 1, raised: [], tunnels: [],
+    openEdges: [[0.2, 0.225, 1], [0.44, 0.46, -1], [0.62, 0.65, 1], [0.86, 0.885, 1]],
+    lampSpacing: 0, lampColor: '#ffc98a', startAt: 0.02,
+    defaultWeather: 'clear', laps: 1, medals: [122, 134, 152], driftTargets: [90000, 45000, 16000], flat: false, hour: 'predawn', relief: 1.1,
+  },
 };
 
-export const TRACK_ORDER: TrackId[] = ['tokyo', 'touge', 'industrial'];
+export const TRACK_ORDER: TrackId[] = ['tokyo', 'shuto', 'spa', 'touge', 'momiji', 'industrial'];

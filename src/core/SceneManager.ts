@@ -11,7 +11,7 @@ import type { Quality } from './types';
 
 const EXPOSURE = 1.12;
 
-export type EnvironmentId = 'city' | 'mountain' | 'industrial' | 'garage';
+export type EnvironmentId = 'city' | 'mountain' | 'industrial' | 'dusk' | 'garage';
 
 /** Owns the renderer, the camera, quality settings and the baked reflection environments. */
 export class SceneManager {
@@ -95,7 +95,7 @@ export class SceneManager {
     const cached = this.envs.get(id);
     if (cached) return cached;
     const s = new Scene();
-    const sky = { city: ['#0c1330', '#3a2550', '#07080e'], mountain: ['#0a1530', '#25365c', '#04060a'], industrial: ['#10131f', '#5c3a1c', '#08070a'], garage: ['#0b0d12', '#14181f', '#050608'] }[id];
+    const sky = { city: ['#0c1330', '#3a2550', '#07080e'], mountain: ['#0a1530', '#25365c', '#04060a'], industrial: ['#10131f', '#5c3a1c', '#08070a'], dusk: ['#1c2850', '#8a4c46', '#0a0c0a'], garage: ['#0b0d12', '#14181f', '#050608'] }[id];
     s.add(new Mesh(new SphereGeometry(50, 32, 16), new ShaderMaterial({
       side: BackSide, uniforms: { a: { value: new Color(sky[0]) }, b: { value: new Color(sky[1]) }, c: { value: new Color(sky[2]) } },
       vertexShader: 'varying vec3 p; void main(){ p = normalize(position); gl_Position = projectionMatrix * modelViewMatrix * vec4(position,1.); }',
@@ -115,6 +115,9 @@ export class SceneManager {
       for (const z of [-24, -8, 8, 24]) { panel('#dfe9ff', 16, -9, 11, z, 1.6, 0.3, 2.4); panel('#dfe9ff', 16, 9, 11, z, 1.6, 0.3, 2.4); }
       panel('#ff3f9c', 4, -20, 6, -10, 0.3, 6, 5); panel('#33d0ff', 4, 20, 7, 6, 0.3, 8, 4); panel('#ffc27a', 3, -20, 2, 12, 0.3, 2.4, 14); panel('#ffc27a', 3, 20, 2, -14, 0.3, 2.4, 12);
       panel('#ff5a3c', 4, 6, 8, 30, 5, 3, 0.3);
+    } else if (id === 'dusk') {
+      for (const z of [-22, 0, 22]) { panel('#eef3ff', 15, -13, 14, z, 2.2, 0.3, 2.4); panel('#eef3ff', 11, 13, 14, z, 2.2, 0.3, 2.4); }
+      panel('#ff8a50', 3.2, -26, 3, -26, 22, 2.6, 0.3);
     } else if (id === 'industrial') {
       for (const z of [-26, 0, 26]) { panel('#ffab52', 18, -11, 12, z, 2, 0.3, 2.4); panel('#ffab52', 14, 11, 12, z, 2, 0.3, 2.4); }
       panel('#cfe4ff', 3, 24, 5, 0, 0.3, 1, 26);

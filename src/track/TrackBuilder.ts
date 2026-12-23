@@ -242,7 +242,7 @@ export class TrackBuilder {
     let prev = -1;
     for (let k = 0; k <= path.count; k++) {
       const i = k % path.count;
-      if (path.py[i] < 0.05) { prev = -1; continue; }
+      if (path.py[i] < 0.05 || path.inRange(i * path.step, path.def.bridges ?? [])) { prev = -1; continue; }
       const base = pos.length / 3;
       for (const [lat, y] of [[-w, -0.1], [-w, path.py[i] - 0.02], [w, path.py[i] - 0.02], [w, -0.1]]) pos.push(path.px[i] - path.tz[i] * lat, y, path.pz[i] + path.tx[i] * lat);
       if (prev >= 0) for (const j of [0, 2]) idx.push(prev + j, prev + j + 1, base + j, prev + j + 1, base + j + 1, base + j);

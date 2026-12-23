@@ -11,7 +11,7 @@ import '../src/vehicle/VehicleModel';
 describe('shader patches', () => {
   it('softens headlights up close', () => {
     expect(ShaderChunk.lights_pars_begin).toContain('decayExponent < 1.1');
-    expect(Object.keys(CARS).length).toBe(4);
+    expect(Object.keys(CARS).length).toBe(9);
   });
   it('finds the line that limits the glow', () => {
     expect(LuminosityHighPassShader.fragmentShader).toContain('float v = luminance( texel.xyz );');

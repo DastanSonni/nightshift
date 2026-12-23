@@ -1,6 +1,6 @@
 import {
-  BoxGeometry, BufferAttribute, BufferGeometry, CylinderGeometry, ExtrudeGeometry, Float32BufferAttribute, LatheGeometry,
-  Matrix4, Shape, SphereGeometry, TorusGeometry, Vector2, Vector3,
+  BufferAttribute, BufferGeometry, ExtrudeGeometry, Float32BufferAttribute,
+  Matrix4, Shape, SphereGeometry, Vector2, Vector3,
 } from 'three';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import { clamp, lerp, smoothstep } from '../core/math';
@@ -309,42 +309,6 @@ export function wing(span: number, chord: number, thick: number, sweep = 0): Buf
   for (let i = 0; i < p.count; i++) p.setZ(i, p.getZ(i) + sweep * (p.getX(i) / (span / 2)) ** 2);
   g.computeVertexNormals();
   return g;
-}
-
-const spokeShape = (r0: number, r1: number, w0: number, w1: number, depth: number): BufferGeometry => {
-  const s = new Shape();
-  s.moveTo(-w0 / 2, r0); s.lineTo(-w1 / 2, r1); s.lineTo(w1 / 2, r1); s.lineTo(w0 / 2, r0); s.closePath();
-  return new ExtrudeGeometry(s, { depth, bevelEnabled: true, bevelSize: 0.004, bevelThickness: 0.004, bevelSegments: 1 }).translate(0, 0, -depth / 2);
-};
-
-/** Wheel parts facing +X (outer side). */
-export function wheelGeometry(radius: number, width: number, style: number): { tyre: BufferGeometry; rim: BufferGeometry; dark: BufferGeometry; disc: BufferGeometry; caliper: BufferGeometry } {
-  const rr = radius * 0.73, hw = width / 2;
-  const lathe = (pts: [number, number][], seg = 40) => new LatheGeometry(pts.map((p) => new Vector2(p[0], p[1])), seg).rotateZ(-Math.PI / 2);
-  const tyre = lathe([[rr, -hw * 0.92], [radius * 0.93, -hw], [radius * 0.985, -hw * 0.86], [radius, -hw * 0.6], [radius, hw * 0.6], [radius * 0.985, hw * 0.86], [radius * 0.93, hw], [rr, hw * 0.92]]);
-  const barrel = lathe([[rr * 0.93, -hw * 0.9], [rr * 0.86, 0], [rr * 0.93, hw * 0.86], [rr * 1.02, hw * 0.96], [rr * 1.02, hw * 0.9]]);
-  const lipRing = new TorusGeometry(rr * 0.985, 0.0095, 8, 44).rotateY(Math.PI / 2).translate(hw * 0.93, 0, 0);
-  const rim: BufferGeometry[] = [lipRing];
-  const add = (g: BufferGeometry, angle: number, x: number) => rim.push(g.rotateX(0).rotateY(Math.PI / 2).rotateX(angle).translate(x, 0, 0));
-  const face = hw * 0.62;
-  const hub = new CylinderGeometry(radius * 0.13, radius * 0.17, 0.045, 20).rotateZ(-Math.PI / 2).translate(face, 0, 0);
-  rim.push(hub);
-  if (style === 0) for (let i = 0; i < 6; i++) add(spokeShape(radius * 0.1, rr, 0.075, 0.05, 0.032), (i / 6) * Math.PI * 2, face);
-  if (style === 1) {
-    for (let i = 0; i < 10; i++) {
-      const a = (i / 10) * Math.PI * 2;
-      for (const k of [-0.16, 0.16]) add(spokeShape(radius * 0.11, rr, 0.02, 0.016, 0.024).rotateZ(k), a, face);
-    }
-  }
-  if (style === 2) for (let i = 0; i < 5; i++) for (const k of [-0.13, 0.13]) add(spokeShape(radius * 0.08, rr, 0.045, 0.034, 0.04).rotateZ(k), (i / 5) * Math.PI * 2, face * 0.8);
-  if (style === 3) {
-    rim.push(lathe([[radius * 0.12, face * 1.15], [rr * 0.6, face * 1.32], [rr * 0.98, face * 1.12]]));
-    for (let i = 0; i < 18; i++) add(new BoxGeometry(0.008, rr * 0.36, 0.018).translate(0, rr * 0.76, 0), (i / 18) * Math.PI * 2, face * 1.32);
-  }
-  if (style === 4) for (let i = 0; i < 3; i++) add(spokeShape(radius * 0.08, rr, 0.13, 0.1, 0.05), (i / 3) * Math.PI * 2, face);
-  const disc = new CylinderGeometry(rr * 0.72, rr * 0.72, 0.024, 32).rotateZ(Math.PI / 2).translate(hw * 0.05, 0, 0);
-  const caliper = new TorusGeometry(rr * 0.6, 0.042, 6, 10, 1).rotateY(Math.PI / 2).scale(1.4, 1, 1).rotateX(-0.5).translate(hw * 0.1, 0, 0);
-  return { tyre: clean(tyre), rim: merge(rim), dark: clean(barrel), disc: clean(disc), caliper: clean(caliper) };
 }
 
 export const rounded = (x: number, y: number, z: number): BufferGeometry => new SphereGeometry(0.5, 18, 12).scale(x, y, z);
