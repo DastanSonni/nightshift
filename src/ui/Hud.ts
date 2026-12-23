@@ -1,6 +1,7 @@
 import { clamp, clamp01, damp, formatTime, smoothstep } from '../core/math';
 import type { RaceConfig, TrackId } from '../core/types';
 import type { InputManager } from '../core/InputManager';
+import type { GhostRun } from '../ghost/GhostRun';
 import { TOUGE_GAP } from '../race/RaceManager';
 import type { Simulation } from '../race/Simulation';
 import { h, svg } from './dom';
@@ -28,7 +29,7 @@ export class Hud {
   private toastTimer = 0;
   private readonly redline: number;
 
-  constructor(private readonly config: RaceConfig, private readonly sim: Simulation, input: InputManager, onPause: () => void) {
+  constructor(private readonly config: RaceConfig, private readonly sim: Simulation, input: InputManager, onPause: () => void, private readonly ghost: GhostRun | null = null) {
     const spec = sim.player.spec, topRpm = Math.ceil((spec.redline * 1.08) / 1000) * 1000;
     this.redline = topRpm;
     const ticks = Array.from({ length: topRpm / 1000 + 1 }, (_, i) => {
@@ -45,7 +46,7 @@ export class Hud {
     this.rpmArc = dial.querySelector('.rpm')!;
     this.nitroArc = dial.querySelector('.nos')!;
 
-    const t = (name: string, cls = '') => { const e = h('span', { class: cls }); this.text.set(name, e); return e; };
+    const t = (name: string, cls = '') => { const e = h('span', { class: cls, 'data-name': name }); this.text.set(name, e); return e; };
     const row = (label: string, name: string) => h('div', { class: 'pair' }, h('span', { class: 'label' }, label), t(name, 'value'));
     const { mode } = config, race = mode !== 'freeroam';
     const left = h('div', { class: 'hud-left' });
@@ -57,6 +58,7 @@ export class Hud {
     if (mode === 'drift' || mode === 'timeattack') right.append(h('div', { class: 'clock' }, t('clock', 'big')));
     if (race) right.append(row('Time', 'time'));
     if (race && mode !== 'drift') right.append(row('Best lap', 'best'));
+    if (ghost) right.append((this.ghostRow = row('Ghost', 'ghost')));
     if (race && mode !== 'drift') right.append(row('To finish', 'eta'));
     if (mode === 'drift') right.append(row('Score', 'total'));
     else right.append(row('Drift', 'total'));
@@ -76,6 +78,8 @@ export class Hud {
   }
 
   private gapMark: HTMLElement | null = null;
+  private ghostRow: HTMLElement | null = null;
+  private ghostDot: SVGCircleElement | null = null;
   private linkBar: HTMLElement;
 
   private buildMap(id: TrackId): SVGElement {
@@ -87,6 +91,12 @@ export class Hud {
       dot.setAttribute('class', v.isPlayer ? 'me' : 'them');
       this.dots.push(dot);
     });
+    if (this.ghost) {
+      this.ghostDot = document.createElementNS('http://www.w3.org/2000/svg', 'circle');
+      this.ghostDot.setAttribute('r', '15');
+      this.ghostDot.setAttribute('class', 'ghost');
+      el.append(this.ghostDot);
+    }
     // The player's dot goes last so it is never covered.
     el.append(...this.dots.slice(1), this.dots[0]);
     return el;
@@ -173,6 +183,16 @@ export class Hud {
       this.dots[i].setAttribute('cx', v.physics.position.x.toFixed(0));
       this.dots[i].setAttribute('cy', v.physics.position.z.toFixed(0));
     });
+    if (this.ghost && this.ghostRow && this.ghostDot) {
+      const { delta, position } = this.ghost, on = this.ghost.pose(sim.alpha);
+      this.toggle(this.ghostRow, 'off', delta === null);
+      this.toggle(this.ghostDot, 'off', !on);
+      if (delta !== null) {
+        this.set('ghost', `${delta < 0 ? '−' : '+'}${Math.min(Math.abs(delta), 99.99).toFixed(2)}`);
+        this.toggle(this.ghostRow, 'ahead', delta < 0);
+      }
+      if (on) { this.ghostDot.setAttribute('cx', position.x.toFixed(0)); this.ghostDot.setAttribute('cy', position.z.toFixed(0)); }
+    }
     for (const z of ['front', 'rear', 'left', 'right'] as const) {
       const k = player.damage[z];
       this.zones[z].style.fill = k < 0.05 ? '' : `rgb(255 ${Math.round(190 - 150 * smoothstep(0.1, 0.8, k))} 70)`;

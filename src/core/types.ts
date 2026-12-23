@@ -117,4 +117,6 @@ export interface GameSettings {
   driftAssist: boolean;
   damage: 'full' | 'visual' | 'off';
   autoQuality: boolean;
+  /** Show the best earlier lap as a translucent car. */
+  ghost: boolean;
 }

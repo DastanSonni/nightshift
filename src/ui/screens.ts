@@ -1,10 +1,11 @@
 import { clamp, formatTime } from '../core/math';
-import type { CarId, GameSettings, ModeId, RaceConfig, VisualTuning } from '../core/types';
+import type { CarId, GameSettings, ModeId, RaceConfig, TrackId, VisualTuning, WeatherId } from '../core/types';
 import type { SaveData } from '../core/SaveManager';
 import { CAR_ORDER, CARS } from '../data/cars';
 import { CAREER, type CareerEvent } from '../data/career';
 import { BODY_COLORS, NEON_COLORS, PERF_PARTS, RIM_COLORS, VISUAL_PARTS, type VisualPart } from '../data/parts';
 import { TRACK_ORDER, TRACKS } from '../data/tracks';
+import { GHOST_MODES } from '../ghost/GhostRun';
 import { levelFor, recordKey, xpForLevel, type ProgressionSystem, type RaceResult, type Reward } from '../garage/ProgressionSystem';
 import { MAX_STAGE, partPrice, rating, tunedSpec } from '../garage/TuningSystem';
 import { h, money } from './dom';
@@ -26,6 +27,8 @@ export interface GameApi {
   previewVisual(v: VisualTuning | null): void;
   settingsChanged(): void;
   resetProgress(): void;
+  /** Quickest ghost for these conditions. */
+  ghostOf(track: TrackId, weather: WeatherId): { time: number; car: CarId } | null;
   toast(text: string): void;
   sound(kind: 'pick' | 'deny' | 'buy'): void;
 }
@@ -90,7 +93,7 @@ export function normalise(c: RaceConfig): RaceConfig {
 export function setup(g: GameApi): Screen {
   const c = g.save.race, t = TRACKS[c.track], shape = mapShape(c.track), best = g.save.records[recordKey(c.track, 'lap')], drift = g.save.records[recordKey(c.track, 'drift')];
   const set = (patch: Partial<RaceConfig>) => { g.save.race = normalise({ ...c, ...patch, careerEvent: undefined }); g.persist(); g.sound('pick'); g.redraw(); };
-  const back = () => g.go('main');
+  const back = () => g.go('main'), ghost = g.save.settings.ghost && GHOST_MODES.includes(c.mode) ? g.ghostOf(c.track, c.weather) : null;
   const fact = (k: string, v: string) => h('div', null, h('dt', null, k), h('dd', null, v));
   return {
     back,
@@ -108,6 +111,7 @@ export function setup(g: GameApi): Screen {
         h('div', { class: 'brief' }, trackMap(c.track), h('h2', null, t.name), h('p', { class: 'lead' }, t.blurb),
           h('dl', { class: 'facts' }, fact('Length', `${(shape.length / 1000).toFixed(2)} km`), fact('Best lap', formatTime(best)), c.mode === 'drift' ? fact('Best drift', drift ? drift.toLocaleString('en-US') : 'None yet') : fact('Climb', `${Math.round(shape.climb)} m`)),
           h('p', { class: 'hint' }, MODES[c.mode].text),
+          ghost ? h('p', { class: 'hint' }, `Your ghost in this weather: ${formatTime(ghost.time)}, ${CARS[ghost.car].name}`) : null,
           c.mode === 'drift' ? h('p', { class: 'hint' }, `Gold ${t.driftTargets[0].toLocaleString('en-US')}, silver ${t.driftTargets[1].toLocaleString('en-US')}, bronze ${t.driftTargets[2].toLocaleString('en-US')}`) : null,
           c.mode === 'timeattack' ? h('p', { class: 'hint' }, `Lap targets: gold ${formatTime(t.medals[0])}, silver ${formatTime(t.medals[1])}, bronze ${formatTime(t.medals[2])}`) : null,
           c.weather === 'rain' ? h('p', { class: 'hint wet' }, 'Wet road: about 20% less grip. Brake earlier. Pays 20% more.') : null))),
@@ -241,6 +245,7 @@ export function settings(g: GameApi, back: () => void, inRace = false): Screen {
         h('h2', null, 'Sound'), volume('Master', 'master'), volume('Engine', 'engine'), volume('Effects', 'sfx'), volume('Music', 'music'),
         h('h2', null, 'Driving'), stepper('Drift assist', bool, s.driftAssist, onOff, (driftAssist) => set({ driftAssist })),
         stepper('Damage', ['full', 'visual', 'off'] as const, s.damage, (d) => ({ full: 'Affects handling', visual: 'Looks only', off: 'Off' })[d], (damage) => set({ damage })),
+        stepper('Best-lap ghost', bool, s.ghost, onOff, (ghost) => set({ ghost })),
         stepper('Camera shake', bool, s.cameraShake, onOff, (cameraShake) => set({ cameraShake })), inRace ? null : wipe),
       h('div', { class: 'brief' }, h('h2', null, 'Controls'), h('dl', { class: 'keys' }, keys.map(([k, t]) => h('div', null, h('dt', null, k), h('dd', null, t)))),
         h('p', { class: 'hint' }, 'Gamepad: triggers for gas and brake, A handbrake, RB nitro, Y camera, Back reset.')))),
@@ -270,6 +275,7 @@ export function results(r: RaceResult, reward: Reward, o: { restart(): void; rep
         r.racers > 1 ? fact('Position', `${r.position} of ${r.racers}`) : null, fact('Time', formatTime(r.time)),
         fact('Best lap', isFinite(r.bestLap) ? formatTime(r.bestLap) : 'No full lap', reward.records.includes('Best lap')), fact('Drift points', r.driftScore.toLocaleString('en-US'), reward.records.includes('Drift score'))),
       h('dl', { class: 'reward' }, fact('Credits', `+${reward.credits.toLocaleString('en-US')}`), fact('Reputation', `+${reward.rep}`), fact('Experience', `+${reward.xp}`)),
+      r.ghostLap ? h('p', { class: 'note' }, `New ghost to beat: ${formatTime(r.ghostLap)}`) : null,
       reward.levelUp ? h('p', { class: 'note' }, `Level ${reward.levelUp} reached`) : null,
       reward.unlocked.map((id) => h('p', { class: 'note' }, `${CARS[id].name} is now for sale in Car select`)),
       h('div', { class: 'actions' }, h('button', { class: 'go', 'data-first': true, onclick: o.restart }, 'RESTART'), h('button', { class: 'plain', onclick: o.replay }, 'REPLAY'), h('button', { class: 'plain', onclick: o.garage }, 'GARAGE'), h('button', { class: 'plain', onclick: o.menu }, 'MAIN MENU'))),

@@ -16,6 +16,8 @@ export interface RaceResult {
   driftScore: number;
   /** Touge battle won before the end of the pass; the time is not a record. */
   byGap?: boolean;
+  /** Time of a lap from this race that is now the ghost. */
+  ghostLap?: number | null;
 }
 export interface Reward {
   credits: number; rep: number; xp: number;

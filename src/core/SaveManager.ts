@@ -32,7 +32,7 @@ export function freshSave(touch = false): SaveData {
     version: 1, credits: 6000, rep: 0, xp: 0, races: 0, wins: 0, car: 'kaze', cars: ['hachi', 'kaze'],
     setups: Object.fromEntries(CAR_ORDER.map((id) => [id, defaultSetup(id)])) as Record<CarId, CarSetup>,
     records: {}, career: [], camera: 'chase',
-    settings: { quality, master: 0.8, engine: 0.7, sfx: 0.8, music: 0.5, cameraShake: true, driftAssist: true, damage: 'full', autoQuality: true },
+    settings: { quality, master: 0.8, engine: 0.7, sfx: 0.8, music: 0.5, cameraShake: true, driftAssist: true, damage: 'full', autoQuality: true, ghost: true },
     race: { mode: 'circuit', track: 'tokyo', weather: 'rain', laps: 2, opponents: 4, difficulty: 'pro' },
   };
 }

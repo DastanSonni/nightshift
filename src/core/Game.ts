@@ -18,6 +18,10 @@ import * as screens from '../ui/screens';
 import { replayScreen, type ReplayScreen } from '../ui/replayScreen';
 import type { GameApi, ScreenId } from '../ui/screens';
 import { UIManager, type Screen } from '../ui/UIManager';
+import type { GhostLap } from '../ghost/GhostLap';
+import { GhostModel } from '../ghost/GhostModel';
+import { GHOST_MODES, GhostRun } from '../ghost/GhostRun';
+import { GhostStore } from '../ghost/GhostStore';
 import { initPhysics } from '../vehicle/PhysicsWorld';
 import type { Vehicle } from '../vehicle/Vehicle';
 import { VehicleModel } from '../vehicle/VehicleModel';
@@ -27,7 +31,7 @@ import { clamp, clamp01, damp, rng } from './math';
 import { QualityGovernor } from './QualityGovernor';
 import { browserStorage, SaveManager } from './SaveManager';
 import { SceneManager } from './SceneManager';
-import type { CarId, CarSetup, Difficulty, Personality, Quality, RaceConfig, VisualTuning } from './types';
+import type { CarId, CarSetup, Difficulty, Personality, Quality, RaceConfig, TrackId, VisualTuning, WeatherId } from './types';
 
 export type GameState = 'menu' | 'garage' | 'loading' | 'countdown' | 'racing' | 'paused' | 'finished' | 'gameover' | 'replay';
 
@@ -44,6 +48,7 @@ interface Session {
   /** Null in free roam, which has no results screen to watch it from. */
   tape: ReplayRecorder | null;
   replay: Replay | null;
+  ghost: { run: GhostRun; model: GhostModel } | null;
 }
 
 interface Replay { player: ReplayPlayer; camera: ReplayCamera; screen: ReplayScreen; /** Index of the car being watched. */ readonly car: number }
@@ -67,6 +72,7 @@ export class Game implements GameApi {
   readonly input = new InputManager();
   readonly progress: ProgressionSystem;
   private readonly store: SaveManager;
+  private readonly ghosts: GhostStore;
   private readonly audio = new AudioManager();
   private readonly ui: UIManager;
   private readonly camera: CameraController;
@@ -83,7 +89,9 @@ export class Game implements GameApi {
   private readonly n = new Vector3();
 
   constructor(canvas: HTMLCanvasElement, uiRoot: HTMLElement) {
-    this.store = new SaveManager(browserStorage(), this.input.touchDevice);
+    const storage = browserStorage();
+    this.store = new SaveManager(storage, this.input.touchDevice);
+    this.ghosts = new GhostStore(storage);
     this.progress = new ProgressionSystem(this.store);
     this.stage = new SceneManager(canvas);
     this.stage.quality = this.chosenQuality = this.save.settings.quality;
@@ -146,15 +154,19 @@ export class Game implements GameApi {
       const { player, vehicles } = this.session.sim;
       player.physics.driftAssist = s.driftAssist;
       for (const v of vehicles) v.damage.mode = s.damage;
+      if (this.session.ghost) this.session.ghost.run.shown = s.ghost;
     }
   }
 
   resetProgress(): void {
     this.store.reset();
+    this.ghosts.clear();
     this.previewCar(this.save.car);
     this.toast('Progress erased');
     this.go('main');
   }
+
+  ghostOf(track: TrackId, weather: WeatherId): GhostLap | null { return this.ghosts.best(track, weather); }
 
   private build(id: ScreenId): Screen {
     if (id === 'settings') return screens.settings(this, () => (this.session ? this.showPause() : this.go('main')), !!this.session);
@@ -225,11 +237,12 @@ export class Game implements GameApi {
     world.scene.add(...models.map((m) => m.root));
     const effects = new VehicleEffects(world.scene, this.stage.profile, config.weather === 'rain', TRACKS[config.track].lampColor);
     this.stage.setScene(world.scene);
-    const hud = new Hud(config, sim, this.input, () => this.pause());
+    const ghost = GHOST_MODES.includes(config.mode) ? this.summonGhost(sim, world) : null;
+    const hud = new Hud(config, sim, this.input, () => this.pause(), ghost?.run);
     const sounds = sim.vehicles.map((v) => new VehicleAudio(this.audio, v, config.weather === 'rain'));
     const tape = config.mode === 'freeroam' ? null : new ReplayRecorder(sim.vehicles);
-    if (tape) sim.onStep = () => tape.step();
-    this.session = { config, sim, hud, models, sounds, effects, settled: false, after: 0, tape, replay: null };
+    sim.onStep = () => { tape?.step(); ghost?.run.step(); };
+    this.session = { config, sim, hud, models, sounds, effects, settled: false, after: 0, tape, replay: null, ghost };
     this.camera.snap(world.path.headingAt(sim.player.road.s));
     this.updateView(0.016);
     await Promise.race([
@@ -246,6 +259,14 @@ export class Game implements GameApi {
     this.state = 'countdown';
     this.governor.settle();
     this.last = performance.now();
+  }
+
+  private summonGhost(sim: Simulation, world: LoadedTrack): NonNullable<Session['ghost']> {
+    const { track, weather } = sim.config, run = new GhostRun(sim, this.ghosts), model = new GhostModel(world.scene);
+    run.shown = this.save.settings.ghost;
+    // Every car that could appear: the two saved laps, and one from this race.
+    if (run.shown) for (const car of [this.ghosts.get(track, weather, 'standing')?.car, this.ghosts.get(track, weather, 'flying')?.car, sim.player.def.id]) if (car) model.prepare(car);
+    return { run, model };
   }
 
   private rivals(config: RaceConfig, setup: CarSetup): RivalSetup[] {
@@ -270,6 +291,7 @@ export class Game implements GameApi {
     s.sounds.forEach((a) => a.dispose());
     s.models.forEach((m) => m.dispose());
     s.effects.dispose();
+    s.ghost?.model.dispose();
     s.sim.dispose();
   }
 
@@ -324,7 +346,7 @@ export class Game implements GameApi {
     const { race, player } = s.sim, me = race.player, failed = race.end === 'finish' || race.end === null ? null : race.end;
     const result: RaceResult = {
       config: s.config, failed, position: failed ? race.racers.length : me.position, racers: race.racers.length, time: me.finishTime || race.time,
-      won: !failed && race.racers.length > 1 && me.position === 1, bestLap: me.bestLap, driftScore: Math.round(player.drift.total), byGap: race.byGap,
+      won: !failed && race.racers.length > 1 && me.position === 1, bestLap: me.bestLap, driftScore: Math.round(player.drift.total), byGap: race.byGap, ghostLap: s.ghost?.run.saved,
     };
     const reward = this.progress.settle(result);
     this.state = failed ? 'gameover' : 'finished';
@@ -353,6 +375,7 @@ export class Game implements GameApi {
       pick: () => this.sound('pick'),
       exit: () => this.stopWatching(s, done),
     });
+    s.ghost?.model.hide();
     s.replay = { player, camera, screen, get car() { return watched; } };
     s.models.forEach((m) => m.repair());
     this.state = 'replay';
@@ -456,6 +479,10 @@ export class Game implements GameApi {
     else {
       this.camera.update(dt, player, models[0], ground, sim.race.phase === 'ended' && s.after > 0.7, world.path);
       s.tape?.touch(sim.collisions.contacts);
+      if (s.ghost) {
+        const { run, model } = s.ghost, on = run.pose(sim.alpha);
+        model.update(dt, on, run.rival?.car ?? null, run.position, run.rotation, models[0].root.position);
+      }
     }
     s.effects.update(dt, sim, this.stage.renderer.domElement.height, physics.position);
     world.weather.update(dt, models[focus].root.position, cam.position, physics.velocity, sheltered);
