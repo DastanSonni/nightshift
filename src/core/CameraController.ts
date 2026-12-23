@@ -10,7 +10,7 @@ export const CAMERA_NAMES: Record<CameraMode, string> = { chase: 'Chase', close:
 
 interface Rig { distance: number; height: number; look: number; ahead: number; fov: number; follow: number; swing: number }
 const RIGS: Record<'chase' | 'close' | 'drift', Rig> = {
-  chase: { distance: 5.9, height: 2.05, look: 0.95, ahead: 5, fov: 62, follow: 7.5, swing: 0.32 },
+  chase: { distance: 5.9, height: 2.05, look: 0.95, ahead: 5, fov: 62, follow: 7.5, swing: 0.6 },
   close: { distance: 4.35, height: 1.3, look: 0.8, ahead: 4, fov: 66, follow: 10, swing: 0.2 },
   drift: { distance: 6.3, height: 1.75, look: 0.85, ahead: 3, fov: 68, follow: 5.5, swing: 0.95 },
 };
@@ -96,7 +96,8 @@ export class CameraController {
     const { physics } = car, root = model.root, speed = physics.planarSpeed, top = car.spec.maxSpeed / 3.6, k = clamp01(speed / top);
     const heading = Math.atan2(-physics.forward.x, -physics.forward.z), turn = (d: number) => Math.atan2(Math.sin(d), Math.cos(d));
     const boost = car.nitro.active ? 1 : 0;
-    this.surge = damp(this.surge, clamp(physics.accelG, -1.3, 1.2) * 0.42 + boost * 0.55, 4.5, dt);
+    // A slide scrubs off speed; that must not pull the camera in while it is meant to open up.
+    this.surge = damp(this.surge, clamp(physics.accelG, -1.3, 1.2) * 0.42 * (1 - this.slide * 0.8) + boost * 0.55, 4.5, dt);
     this.shake = damp(this.shake, 0, 5, dt);
     this.slide = damp(this.slide, physics.grounded ? physics.driftAmount * smoothstep(6, 14, speed) : 0, 3.5, dt);
     // Lean into the corner, and a little further into a slide.
