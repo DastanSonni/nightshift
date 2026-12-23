@@ -6,6 +6,8 @@ const MIN_TO_START = 6;
 export class NitroSystem {
   amount: number;
   active = false;
+  /** Nothing refills the tank. */
+  sealed = false;
   private locked = false;
 
   constructor(readonly capacity: number) {
@@ -14,7 +16,7 @@ export class NitroSystem {
 
   get level(): number { return this.amount / this.capacity; }
 
-  add(units: number): void { this.amount = clamp(this.amount + units, 0, this.capacity); }
+  add(units: number): void { if (!this.sealed) this.amount = clamp(this.amount + units, 0, this.capacity); }
 
   /** Returns whether nitro may flow this step. Once empty, the button has to be released first. */
   update(dt: number, wanted: boolean): boolean {

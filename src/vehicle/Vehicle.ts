@@ -16,6 +16,8 @@ export class Vehicle {
   readonly road: Projection = { index: -1, s: 0, lat: 0, y: 0 };
   /** Strongest impact since the last frame, m/s. Read by camera and audio, then cleared. */
   impact = 0;
+  /** Strongest contact since a challenge last looked, m/s. */
+  knock = 0;
   /** Seconds of scraping along something, for sparks and sound. */
   scrape = 0;
   /** Seconds left of collision-free time after a reset. */

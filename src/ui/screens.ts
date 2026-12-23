@@ -3,6 +3,7 @@ import type { CarId, GameSettings, ModeId, RaceConfig, TrackId, VisualTuning, We
 import type { SaveData } from '../core/SaveManager';
 import { CAR_ORDER, CARS } from '../data/cars';
 import { CAREER, type CareerEvent } from '../data/career';
+import { CHALLENGES, describe, payFor, type Challenge } from '../data/challenges';
 import { BODY_COLORS, NEON_COLORS, PERF_PARTS, RIM_COLORS, VISUAL_PARTS, type VisualPart } from '../data/parts';
 import { TRACK_ORDER, TRACKS } from '../data/tracks';
 import { GHOST_MODES } from '../ghost/GhostRun';
@@ -12,7 +13,7 @@ import { h, money } from './dom';
 import { mapShape, trackMap } from './trackMap';
 import type { Screen } from './UIManager';
 
-export type ScreenId = 'main' | 'setup' | 'tracks' | 'cars' | 'garage' | 'career' | 'settings';
+export type ScreenId = 'main' | 'setup' | 'tracks' | 'cars' | 'garage' | 'career' | 'challenges' | 'settings';
 
 /** What screens may ask the game to do. */
 export interface GameApi {
@@ -66,6 +67,7 @@ export function mainMenu(g: GameApi): Screen {
   const list = h('nav', { class: 'menu', 'aria-label': 'Main menu' },
     entry('START RACE', `${MODES[g.save.race.mode === 'drift' ? 'circuit' : g.save.race.mode].name}, ${TRACKS[g.save.race.track].name}`, () => (g.save.race.mode === 'drift' ? setMode('circuit') : g.go('setup')), true),
     entry('CAREER', next ? `Next: ${next.title}, ${next.time}` : 'Night complete', () => g.go('career')),
+    entry('CHALLENGES', `${Object.values(g.save.challenges).filter((c) => c.medal).length} of ${CHALLENGES.length} with a medal`, () => g.go('challenges')),
     entry('DRIFT MODE', 'Two minutes, as sideways as you dare', () => setMode('drift')),
     entry('GARAGE', `Tune the ${CARS[g.save.car].name}`, () => g.go('garage')),
     entry('CAR SELECT', `${g.save.cars.length} of ${CAR_ORDER.length} owned`, () => g.go('cars')),
@@ -227,6 +229,21 @@ export function career(g: GameApi): Screen {
   return { back, el: h('section', { class: 'screen career' }, header(g, 'Career', back, 'One night, nine shifts'), h('ol', { class: 'scroll shifts' }, CAREER.map(row))) };
 }
 
+export function challenges(g: GameApi): Screen {
+  const back = () => g.go('main'), held = g.save.challenges, first = CHALLENGES.find((c) => held[c.id]?.medal !== 1) ?? CHALLENGES[0];
+  const row = (c: Challenge) => {
+    const mine = held[c.id], medal = mine?.medal ?? 0, owed = payFor(c, medal, 1).credits;
+    return h('li', { class: `medal-${medal}` }, h('span', { class: 'medal' }, medal ? MEDALS[medal] : ''),
+      h('button', { 'data-first': c === first || undefined, onclick: () => g.start({ ...c.config, challenge: c.id }) },
+        h('div', null, h('h2', null, c.title), h('p', null, c.text), mine ? h('p', { class: 'mine' }, `Your best: ${describe(c.metric, mine.best)}`) : null),
+        h('div', { class: 'terms' }, h('span', null, `${MODES[c.config.mode].name}, ${TRACKS[c.config.track].name}, ${WEATHER[c.config.weather].toLowerCase()}`),
+          c.goals.map((goal, i) => h('span', { class: medal && medal <= i + 1 ? 'goal got' : 'goal' }, `${MEDALS[i + 1]}: ${describe(c.metric, goal)}`)),
+          c.top ? h('span', null, `Finish in the top ${c.top}`) : null,
+          h('span', { class: 'pay' }, owed ? `${medal ? 'Still to earn' : 'Up to'} ${money(owed)}` : 'Done. Race again for regular pay'))));
+  };
+  return { back, el: h('section', { class: 'screen career challenges' }, header(g, 'Challenges', back, 'Nine ways to prove it'), h('ol', { class: 'scroll shifts' }, CHALLENGES.map(row))) };
+}
+
 export function settings(g: GameApi, back: () => void, inRace = false): Screen {
   const s = g.save.settings;
   const set = (patch: Partial<GameSettings>) => { Object.assign(s, patch); g.persist(); g.settingsChanged(); g.sound('pick'); g.redraw(); };
@@ -264,20 +281,24 @@ export function pause(o: { resume(): void; restart(): void; settings(): void; qu
 
 export function results(r: RaceResult, reward: Reward, o: { restart(): void; replay(): void; garage(): void; menu(): void }): Screen {
   const { mode, careerEvent } = r.config, event = CAREER.find((e) => e.id === careerEvent);
-  const title = r.failed ? 'Game over' : mode === 'drift' || mode === 'timeattack' ? (reward.medal ? `${MEDALS[reward.medal]} medal` : 'Shift complete') : r.won ? 'You won' : `Finished ${r.position}${['th', 'st', 'nd', 'rd'][r.position] ?? 'th'}`;
+  const challenge = CHALLENGES.find((c) => c.id === r.config.challenge), did = challenge ? reward.challenge : null;
+  const title = r.failed ? 'Game over' : did ? (did.medal ? `${MEDALS[did.medal]} medal` : 'No medal') : mode === 'drift' || mode === 'timeattack' ? (reward.medal ? `${MEDALS[reward.medal]} medal` : 'Shift complete') : r.won ? 'You won' : `Finished ${r.position}${['th', 'st', 'nd', 'rd'][r.position] ?? 'th'}`;
   const why = r.failed && { dropped: 'Your rival pulled 90 metres clear.', timeout: 'The clock ran out before the next checkpoint.', wrecked: 'The car took too much damage to go on.' }[r.failed];
+  const judged = challenge && did ? `${challenge.title}: ${describe(challenge.metric, did.value)}${challenge.top && r.position > challenge.top ? `, but only a top ${challenge.top} finish counts` : did.medal === 1 ? '' : `. ${MEDALS[(did.medal || 4) - 1]} needs ${describe(challenge.metric, challenge.goals[(did.medal || 4) - 2])}`}` : null;
   const fact = (k: string, v: string, fresh = false) => h('div', { class: fresh ? 'fresh' : '' }, h('dt', null, k), h('dd', null, v, fresh ? h('em', null, 'New record') : null));
   return {
     back: o.menu,
-    el: h('section', { class: `screen results ${r.failed ? 'lost' : r.won || reward.medal === 1 ? 'won' : ''}` },
-      h('div', { class: 'verdict' }, h('h1', null, title), h('p', null, why || (event ? (reward.careerPassed ? `${event.title}: goal met` : `${event.title}: ${event.goal.label.toLowerCase()} to pass`) : TRACKS[r.config.track].name))),
+    el: h('section', { class: `screen results ${r.failed ? 'lost' : (did ? did.medal === 1 : r.won || reward.medal === 1) ? 'won' : ''}` },
+      h('div', { class: 'verdict' }, h('h1', null, title), h('p', null, why || judged || (event ? (reward.careerPassed ? `${event.title}: goal met` : `${event.title}: ${event.goal.label.toLowerCase()} to pass`) : TRACKS[r.config.track].name))),
       h('dl', { class: 'facts' },
         r.racers > 1 ? fact('Position', `${r.position} of ${r.racers}`) : null, fact('Time', formatTime(r.time)),
         fact('Best lap', isFinite(r.bestLap) ? formatTime(r.bestLap) : 'No full lap', reward.records.includes('Best lap')), fact('Drift points', r.driftScore.toLocaleString('en-US'), reward.records.includes('Drift score'))),
       h('dl', { class: 'reward' }, fact('Credits', `+${reward.credits.toLocaleString('en-US')}`), fact('Reputation', `+${reward.rep}`), fact('Experience', `+${reward.xp}`)),
+      did?.bonus ? h('p', { class: 'note' }, `Medal reward: ${money(did.bonus)}, included above`) : null,
+      did?.improved ? h('p', { class: 'note' }, `Your best at this challenge: ${describe(challenge!.metric, did.best)}`) : null,
       r.ghostLap ? h('p', { class: 'note' }, `New ghost to beat: ${formatTime(r.ghostLap)}`) : null,
       reward.levelUp ? h('p', { class: 'note' }, `Level ${reward.levelUp} reached`) : null,
       reward.unlocked.map((id) => h('p', { class: 'note' }, `${CARS[id].name} is now for sale in Car select`)),
-      h('div', { class: 'actions' }, h('button', { class: 'go', 'data-first': true, onclick: o.restart }, 'RESTART'), h('button', { class: 'plain', onclick: o.replay }, 'REPLAY'), h('button', { class: 'plain', onclick: o.garage }, 'GARAGE'), h('button', { class: 'plain', onclick: o.menu }, 'MAIN MENU'))),
+      h('div', { class: 'actions' }, h('button', { class: 'go', 'data-first': true, onclick: o.restart }, 'RESTART'), h('button', { class: 'plain', onclick: o.replay }, 'REPLAY'), h('button', { class: 'plain', onclick: o.garage }, 'GARAGE'), h('button', { class: 'plain', onclick: o.menu }, event ? 'CAREER' : challenge ? 'CHALLENGES' : 'MAIN MENU'))),
   };
 }

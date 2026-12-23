@@ -2,12 +2,14 @@ import { Vector3 } from 'three';
 import { AudioManager } from '../audio/AudioManager';
 import { VehicleAudio } from '../audio/VehicleAudio';
 import { CARS } from '../data/cars';
+import { CHALLENGES } from '../data/challenges';
 import { defaultVisual, BODY_COLORS, NEON_COLORS } from '../data/parts';
 import { TRACKS } from '../data/tracks';
 import { VehicleEffects } from '../fx/VehicleEffects';
 import { GarageScene } from '../garage/GarageScene';
 import { ProgressionSystem, type RaceResult } from '../garage/ProgressionSystem';
 import { tunedSpec } from '../garage/TuningSystem';
+import { ChallengeTracker } from '../race/ChallengeTracker';
 import { ReplayCamera } from '../replay/ReplayCamera';
 import { ReplayPlayer } from '../replay/ReplayPlayer';
 import { ReplayRecorder } from '../replay/ReplayRecorder';
@@ -49,6 +51,7 @@ interface Session {
   tape: ReplayRecorder | null;
   replay: Replay | null;
   ghost: { run: GhostRun; model: GhostModel } | null;
+  challenge: ChallengeTracker | null;
 }
 
 interface Replay { player: ReplayPlayer; camera: ReplayCamera; screen: ReplayScreen; /** Index of the car being watched. */ readonly car: number }
@@ -170,7 +173,7 @@ export class Game implements GameApi {
 
   private build(id: ScreenId): Screen {
     if (id === 'settings') return screens.settings(this, () => (this.session ? this.showPause() : this.go('main')), !!this.session);
-    return { main: screens.mainMenu, setup: screens.setup, tracks: screens.tracks, cars: screens.cars, garage: screens.garage, career: screens.career }[id](this);
+    return { main: screens.mainMenu, setup: screens.setup, tracks: screens.tracks, cars: screens.cars, garage: screens.garage, career: screens.career, challenges: screens.challenges }[id](this);
   }
 
   go(id: ScreenId): void {
@@ -238,11 +241,12 @@ export class Game implements GameApi {
     const effects = new VehicleEffects(world.scene, this.stage.profile, config.weather === 'rain', TRACKS[config.track].lampColor);
     this.stage.setScene(world.scene);
     const ghost = GHOST_MODES.includes(config.mode) ? this.summonGhost(sim, world) : null;
-    const hud = new Hud(config, sim, this.input, () => this.pause(), ghost?.run);
+    const goal = CHALLENGES.find((c) => c.id === config.challenge), challenge = goal ? new ChallengeTracker(sim, goal) : null;
+    const hud = new Hud(config, sim, this.input, () => this.pause(), ghost?.run, challenge);
     const sounds = sim.vehicles.map((v) => new VehicleAudio(this.audio, v, config.weather === 'rain'));
     const tape = config.mode === 'freeroam' ? null : new ReplayRecorder(sim.vehicles);
-    sim.onStep = () => { tape?.step(); ghost?.run.step(); };
-    this.session = { config, sim, hud, models, sounds, effects, settled: false, after: 0, tape, replay: null, ghost };
+    sim.onStep = () => { tape?.step(); ghost?.run.step(); challenge?.step(); };
+    this.session = { config, sim, hud, models, sounds, effects, settled: false, after: 0, tape, replay: null, ghost, challenge };
     this.camera.snap(world.path.headingAt(sim.player.road.s));
     this.updateView(0.016);
     await Promise.race([
@@ -346,18 +350,18 @@ export class Game implements GameApi {
     const { race, player } = s.sim, me = race.player, failed = race.end === 'finish' || race.end === null ? null : race.end;
     const result: RaceResult = {
       config: s.config, failed, position: failed ? race.racers.length : me.position, racers: race.racers.length, time: me.finishTime || race.time,
-      won: !failed && race.racers.length > 1 && me.position === 1, bestLap: me.bestLap, driftScore: Math.round(player.drift.total), byGap: race.byGap, ghostLap: s.ghost?.run.saved,
+      won: !failed && race.racers.length > 1 && me.position === 1, bestLap: me.bestLap, driftScore: Math.round(player.drift.total), byGap: race.byGap, ghostLap: s.ghost?.run.saved, challengeValue: s.challenge?.value,
     };
     const reward = this.progress.settle(result);
     this.state = failed ? 'gameover' : 'finished';
     this.input.driving = false;
     this.input.release();
     if (s.config.mode === 'freeroam') { this.toast(`Banked ${result.driftScore.toLocaleString('en-US')} points for ${reward.credits.toLocaleString('en-US')} cr`); this.leave('main'); return; }
-    if (failed || (race.racers.length > 1 && me.position > 3)) this.audio.lose(); else this.audio.win();
+    if (failed || (reward.challenge ? !reward.challenge.medal : race.racers.length > 1 && me.position > 3)) this.audio.lose(); else this.audio.win();
     this.audio.music.play('menu');
     const ended = this.state, show = () => {
       this.state = ended;
-      this.ui.show(screens.results(result, reward, { restart: () => this.start(s.config), replay: () => this.watch(s, show), garage: () => this.leave('garage'), menu: () => this.leave(s.config.careerEvent ? 'career' : 'main') }));
+      this.ui.show(screens.results(result, reward, { restart: () => this.start(s.config), replay: () => this.watch(s, show), garage: () => this.leave('garage'), menu: () => this.leave(s.config.careerEvent ? 'career' : s.config.challenge ? 'challenges' : 'main') }));
     };
     show();
   }
@@ -452,6 +456,8 @@ export class Game implements GameApi {
       else if (e.type === 'lost') { hud.notify('Drift lost', 'bad'); this.audio.lost(); }
     }
     player.drift.events.length = 0;
+    for (const e of s.challenge?.events ?? []) { hud.notify(e.text, e.tone); if (e.tone === 'good') this.audio.bank(3); }
+    if (s.challenge) s.challenge.events.length = 0;
   }
 
   /** @param dt time that passed in the picture: slowed down or zero in a replay */

@@ -1,6 +1,7 @@
 import type { CarId, ModeId, PerfPart, RaceConfig, TrackId } from '../core/types';
 import { CARS } from '../data/cars';
 import { CAREER } from '../data/career';
+import { better, CHALLENGES, medalOf, payFor, type Medal } from '../data/challenges';
 import { TRACKS } from '../data/tracks';
 import type { SaveData, SaveManager } from '../core/SaveManager';
 import { partPrice } from './TuningSystem';
@@ -18,12 +19,24 @@ export interface RaceResult {
   byGap?: boolean;
   /** Time of a lap from this race that is now the ghost. */
   ghostLap?: number | null;
+  /** Final count of the challenge being driven. */
+  challengeValue?: number;
+}
+export interface ChallengeOutcome {
+  value: number;
+  medal: Medal;
+  /** The best count so far, this one included. */
+  best: number;
+  improved: boolean;
+  /** Paid now for a medal not held before. */
+  bonus: number;
 }
 export interface Reward {
   credits: number; rep: number; xp: number;
   medal: 0 | 1 | 2 | 3;
   records: string[];
   careerPassed: boolean;
+  challenge: ChallengeOutcome | null;
   levelUp: number | null;
   unlocked: CarId[];
 }
@@ -95,7 +108,7 @@ export class ProgressionSystem {
       credits = Math.round((base * share * scale + r.driftScore / 45) / 10) * 10;
       rep = Math.round((base / 26) * share * scale);
     }
-    const reward: Reward = { credits, rep, xp: Math.round(rep * 2 + credits / 25), medal, records: [], careerPassed: false, levelUp: null, unlocked: [] };
+    const reward: Reward = { credits, rep, xp: Math.round(rep * 2 + credits / 25), medal, records: [], careerPassed: false, challenge: null, levelUp: null, unlocked: [] };
 
     const event = CAREER.find((e) => e.id === r.config.careerEvent);
     if (event && !r.failed) {
@@ -104,6 +117,17 @@ export class ProgressionSystem {
         reward.careerPassed = true;
         if (!d.career.includes(event.id)) { d.career.push(event.id); reward.credits += event.credits; reward.rep += event.rep; reward.xp += event.rep; }
       }
+    }
+
+    const challenge = CHALLENGES.find((c) => c.id === r.config.challenge);
+    if (challenge && r.challengeValue !== undefined) {
+      const value = r.challengeValue, now = medalOf(challenge, value, r.failed ? Infinity : r.position), old = d.challenges[challenge.id], had = old?.medal ?? 0;
+      const pay = payFor(challenge, had, now);
+      reward.credits += pay.credits; reward.rep += pay.rep; reward.xp += pay.rep;
+      // A count from a race that was lost proves nothing: no contacts are easy when parked.
+      const counts = isFinite(value) && !r.failed && r.position <= (challenge.top ?? Infinity), improved = counts && (!old || better(challenge.metric, value, old.best));
+      if (improved || (now && (!had || now < had))) d.challenges[challenge.id] = { medal: now && (!had || now < had) ? now : had, best: improved ? value : old!.best };
+      reward.challenge = { value, medal: now, best: d.challenges[challenge.id]?.best ?? value, improved, bonus: pay.credits };
     }
 
     const beat = (key: string, value: number, lower: boolean, label: string) => {

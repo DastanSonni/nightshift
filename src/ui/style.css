@@ -175,6 +175,11 @@ legend { padding: 0; margin-bottom: 9px; color: var(--mute); }
 .shifts .locked { opacity: 0.45; } .shifts .done .pay { color: var(--mute); }
 .shifts button:not(:disabled):hover h2 { color: var(--sodium); }
 
+/* Challenges share the career list; a medal stands where the clock time was */
+.shifts .medal { font: 800 clamp(1.3rem, 2.4vw, 1.9rem)/1 var(--display); padding-top: 18px; }
+.medal-1 .medal { color: #ffce5c; } .medal-2 .medal { color: #d5dcf0; } .medal-3 .medal { color: #e39a63; }
+.shifts .mine { color: var(--paper); margin-top: 4px; } .goal.got { color: var(--mute); text-decoration: line-through; }
+
 /* Loading, pause, results */
 .loading { background: var(--ink); justify-content: space-between; animation: none; z-index: 5; }
 .loading .track-map { height: 50vh; } .loading .line { stroke-dasharray: 60 3000; animation: lap 1.8s linear infinite; stroke: var(--sodium); } .loading .edge { stroke: var(--slate); }
@@ -236,10 +241,12 @@ legend { padding: 0; margin-bottom: 9px; color: var(--mute); }
 .draft { position: absolute; bottom: 9%; left: 50%; transform: translateX(-50%); font: 700 clamp(1.2rem, 3vh, 1.7rem)/1 var(--display); color: var(--mint); }
 .pair.off, .hud-map .ghost.off { display: none; } .pair .value[data-name='ghost'] { color: #ff8590; } .pair.ahead .value[data-name='ghost'] { color: var(--mint); } .hud-map .ghost { fill: #8fe9ff; fill-opacity: 0.55; stroke: #dff8ff; stroke-width: 4; }
 
+.objective { display: grid; gap: 3px; margin-top: 4px; } .objective .value { color: var(--sodium); }
+
 /* Touch */
 .touch { position: absolute; inset: 0; } .pad { position: static; pointer-events: auto; touch-action: none; width: 74px; height: 74px; border-radius: 50%; background: rgb(10 15 34 / 0.55); border: 2px solid rgb(238 241 255 / 0.38); text-align: center; font-weight: 700; } .pad.held { background: var(--sodium); color: #1a0d00; } .pad svg { width: 38px; fill: none; stroke: currentColor; stroke-width: 3; vertical-align: middle; }
 .touch .steer { position: absolute; left: 18px; bottom: 20px; display: flex; gap: 16px; } .touch .steer .pad { width: 92px; height: 92px; } .touch .pedals { position: absolute; right: 18px; bottom: 20px; display: grid; grid-template-columns: 1fr 1fr; gap: 12px; } .touch .extras { position: absolute; top: 12px; left: 50%; transform: translateX(-50%); display: flex; gap: 8px; } .pad.small { width: auto; height: 36px; padding: 0 14px; border-radius: 18px; font-size: 0.84rem; }
-.hud:has(.touch) .hud-map { bottom: auto; top: 124px; } .hud:has(.touch) .hud-map > svg:first-child { width: 100px; height: 84px; } .hud:has(.touch) .gauge { right: 204px; bottom: 14px; width: 116px; } .hud:has(.touch) .gear { font-size: 20px; } .hud:has(.touch) .digits { font-size: 39px; } .hud:has(.touch) .unit { font-size: 0.6rem; } .hud:has(.touch) .drift { top: 20%; }
+.hud:has(.touch) .hud-map { bottom: auto; top: 124px; } .hud:has(.touch) .objective { position: absolute; top: 0; left: 118px; width: max-content; } .hud:has(.touch) .hud-map > svg:first-child { width: 100px; height: 84px; } .hud:has(.touch) .gauge { right: 204px; bottom: 14px; width: 116px; } .hud:has(.touch) .gear { font-size: 20px; } .hud:has(.touch) .digits { font-size: 39px; } .hud:has(.touch) .unit { font-size: 0.6rem; } .hud:has(.touch) .drift { top: 20%; }
 
 @media (max-width: 860px) {
   .menu-item .note { display: none; }
@@ -252,10 +259,13 @@ legend { padding: 0; margin-bottom: 9px; color: var(--mute); }
 }
 /* Upright phones: the dial sits above the steering pads, clear of the car, and the small buttons leave the clock alone. */
 @media (max-width: 520px) and (orientation: portrait) {
-  .hud:has(.touch) .gauge { left: 37px; right: auto; bottom: 106px; } .touch .extras { top: 218px; left: 12px; transform: none; }
+  .hud:has(.touch) .gauge { left: 37px; right: auto; bottom: 106px; } .touch .extras { top: 218px; left: 12px; transform: none; } .hud:has(.touch) .objective { top: 252px; left: 0; }
   .touch .steer { left: 12px; gap: 10px; } .touch .steer .pad { width: 78px; height: 78px; } .touch .pedals { right: 12px; }
 }
 @media (max-height: 520px) {
+  /* Results on a phone held sideways: smaller type, and the buttons stay in view while the rest scrolls. */
+  .results { justify-content: flex-start; gap: 8px; overflow-y: auto; padding-bottom: 0; } .results > * { flex: none; } .results h1 { font-size: 2.4rem; } .results .facts dd { font-size: 1.5rem; } .results .note { font-size: 0.92rem; margin-top: 0; }
+  .results .actions { position: sticky; bottom: 0; margin-top: auto; padding: 8px 0 12px; background: rgb(6 9 24 / 0.92); }
   .bench .spec { display: none; } .bench { top: 74px; bottom: 10px; left: auto; width: min(400px, 48vw); padding: 10px 14px; }
   .car-sheet { grid-template-columns: 1fr 1.2fr auto; align-items: end; gap: 24px; } .car-sheet .spec { gap: 0; font-size: 0.8rem; } .car-sheet .spec dd { font-size: 0.8rem; } .car-act { grid-template-columns: auto; } .arrow { top: 30%; } .title p { display: none; } .logo { font-size: 3rem; } .main .menu-item, .marker { min-height: 36px; height: 36px; } .hud-toast { top: 40%; } .car-name .lead { display: none; }
 }

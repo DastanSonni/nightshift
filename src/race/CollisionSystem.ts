@@ -100,6 +100,7 @@ export class CollisionSystem {
     if (strength > 0.6 && this.contacts.length < 24) this.contacts.push({ point: point.clone(), strength, vehicle: v });
     if (v.ghost > 0) return;
     v.impact = Math.max(v.impact, strength);
+    v.knock = Math.max(v.knock, strength);
     if (strength > 5.5) v.drift.lose();
     this.local.copy(point).sub(v.physics.position).applyQuaternion(v.physics.rotation.clone().invert());
     v.damage.hit(this.local, strength);

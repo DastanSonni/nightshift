@@ -56,6 +56,7 @@ Phones and tablets get on-screen buttons.
 - **Rivals:** aggressive, balanced, defensive and drifting drivers.
 - **Replay:** watch any car after a race from rear, side, top or cinematic cameras, with slow motion and seeking.
 - **Ghost:** race a translucent car driving your best lap for that track and weather, with the gap in seconds.
+- **Challenges:** nine of them, from clean races to near misses, each with bronze, silver and gold.
 - **Garage:** paint, rims, body kit, exhaust, ride height, tint, underglow, and seven performance parts with three stages each.
 - **Quality:** Low to Ultra. The game steps down by itself if the frame rate drops.
 

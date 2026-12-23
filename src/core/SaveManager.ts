@@ -1,6 +1,7 @@
 import type { CarId, CarSetup, GameSettings, Quality, RaceConfig } from './types';
 import { CAREER } from '../data/career';
 import { CAR_ORDER } from '../data/cars';
+import { CHALLENGES } from '../data/challenges';
 import { defaultSetup, VISUAL_PARTS } from '../data/parts';
 import { QUALITY } from '../data/quality';
 import { TRACK_ORDER } from '../data/tracks';
@@ -19,6 +20,8 @@ export interface SaveData {
   setups: Record<CarId, CarSetup>;
   records: Record<string, number>;
   career: string[];
+  /** Best medal (1 gold .. 3 bronze, 0 none yet) and best count for each challenge tried. */
+  challenges: Record<string, { medal: 0 | 1 | 2 | 3; best: number }>;
   settings: GameSettings;
   camera: CameraMode;
   race: RaceConfig;
@@ -31,7 +34,7 @@ export function freshSave(touch = false): SaveData {
   return {
     version: 1, credits: 6000, rep: 0, xp: 0, races: 0, wins: 0, car: 'kaze', cars: ['hachi', 'kaze'],
     setups: Object.fromEntries(CAR_ORDER.map((id) => [id, defaultSetup(id)])) as Record<CarId, CarSetup>,
-    records: {}, career: [], camera: 'chase',
+    records: {}, career: [], challenges: {}, camera: 'chase',
     settings: { quality, master: 0.8, engine: 0.7, sfx: 0.8, music: 0.5, cameraShake: true, driftAssist: true, damage: 'full', autoQuality: true, ghost: true },
     race: { mode: 'circuit', track: 'tokyo', weather: 'rain', laps: 2, opponents: 4, difficulty: 'pro' },
   };
@@ -74,6 +77,8 @@ function check(d: SaveData, base: SaveData): SaveData {
   for (const id of CAR_ORDER) checkSetup(d.setups[id], base.setups[id]);
   d.records = Object.fromEntries(Object.entries(d.records).filter(([, v]) => typeof v === 'number' && isFinite(v)));
   d.career = d.career.filter((id) => CAREER.some((e) => e.id === id));
+  d.challenges = Object.fromEntries(Object.entries(d.challenges).filter(([id, v]) => CHALLENGES.some((c) => c.id === id) && v && [0, 1, 2, 3].includes(v.medal) && typeof v.best === 'number' && isFinite(v.best))
+    .map(([id, { medal, best }]) => [id, { medal, best }]));
   d.camera = oneOf(d.camera, CAMERA_MODES, base.camera);
   const s = d.settings, r = d.race;
   s.quality = oneOf(s.quality, Object.keys(QUALITY) as Quality[], base.settings.quality);

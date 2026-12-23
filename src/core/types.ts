@@ -105,6 +105,8 @@ export interface RaceConfig {
   difficulty: Difficulty;
   /** Set when launched from the career ladder. */
   careerEvent?: string;
+  /** Set when launched from the challenges list. */
+  challenge?: string;
 }
 
 export interface GameSettings {

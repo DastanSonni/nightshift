@@ -1,12 +1,15 @@
 import { clamp, clamp01, damp, formatTime, smoothstep } from '../core/math';
 import type { RaceConfig, TrackId } from '../core/types';
 import type { InputManager } from '../core/InputManager';
+import { describe, medalOf } from '../data/challenges';
 import type { GhostRun } from '../ghost/GhostRun';
+import type { ChallengeTracker } from '../race/ChallengeTracker';
 import { TOUGE_GAP } from '../race/RaceManager';
 import type { Simulation } from '../race/Simulation';
 import { h, svg } from './dom';
 import { mapShape } from './trackMap';
 
+const MEDAL_NAMES = ['', 'Gold', 'Silver', 'Bronze'];
 const ARC = { r: 92, from: 135, sweep: 270 };
 const polar = (r: number, deg: number) => { const a = (deg * Math.PI) / 180; return [110 + r * Math.cos(a), 110 + r * Math.sin(a)]; };
 const arc = (r: number, a: number, b: number) => { const [x0, y0] = polar(r, a), [x1, y1] = polar(r, b); return `M${x0} ${y0}A${r} ${r} 0 ${b - a > 180 ? 1 : 0} 1 ${x1} ${y1}`; };
@@ -29,7 +32,7 @@ export class Hud {
   private toastTimer = 0;
   private readonly redline: number;
 
-  constructor(private readonly config: RaceConfig, private readonly sim: Simulation, input: InputManager, onPause: () => void, private readonly ghost: GhostRun | null = null) {
+  constructor(private readonly config: RaceConfig, private readonly sim: Simulation, input: InputManager, onPause: () => void, private readonly ghost: GhostRun | null = null, private readonly challenge: ChallengeTracker | null = null) {
     const spec = sim.player.spec, topRpm = Math.ceil((spec.redline * 1.08) / 1000) * 1000;
     this.redline = topRpm;
     const ticks = Array.from({ length: topRpm / 1000 + 1 }, (_, i) => {
@@ -53,6 +56,8 @@ export class Hud {
     if (mode === 'circuit' || mode === 'touge') left.append(h('div', { class: 'place' }, t('position', 'big'), t('field', 'of')));
     if (mode === 'circuit' || mode === 'timeattack') left.append(h('div', { class: 'laps' }, h('span', { class: 'label' }, 'Lap'), t('lap', 'value')));
     if (mode === 'touge') left.append(h('div', { class: 'gap' }, h('div', { class: 'gap-bar' }, (this.gapMark = h('i', null))), t('gap', 'value')));
+
+    if (challenge) left.append(h('div', { class: 'objective' }, h('span', { class: 'label' }, challenge.challenge.title), t('objective', 'value'), t('target', 'label')));
 
     const right = h('div', { class: 'hud-right' });
     if (mode === 'drift' || mode === 'timeattack') right.append(h('div', { class: 'clock' }, t('clock', 'big')));
@@ -161,6 +166,13 @@ export class Hud {
     if (isFinite(race.clock)) {
       this.set('clock', race.clock.toFixed(1));
       this.toggle(this.text.get('clock')!, 'low', race.clock < 10);
+    }
+    if (this.challenge) {
+      const { value, challenge: c } = this.challenge, next = medalOf(c, value, 1);
+      this.set('objective', describe(c.metric, value));
+      // Counts that can only get worse show what is still held; the others what comes next.
+      const falling = c.metric === 'contacts', tier = falling ? next - 1 : (next || 4) - 2;
+      this.set('target', falling ? (next ? `${MEDAL_NAMES[next]} still on` : 'Out of the medals') : tier < 0 ? 'Gold held' : `${MEDAL_NAMES[tier + 1]}: ${describe(c.metric, c.goals[tier])}`);
     }
     if (this.gapMark && race.racers[1]) {
       const gap = me.progress - race.racers[1].progress;
