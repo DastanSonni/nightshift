@@ -86,6 +86,7 @@ The foot brake never starts a slide: in a corner it slows the car and keeps it o
 - **Quality:** Low to Ultra, plus separate settings for shadows, bloom, reflections, rain, particles, anti-aliasing and resolution. If the frame rate drops, the game lowers sharpness first and the preset second. On fast screens the game keeps an even rhythm instead of an uneven higher one.
 - **Music:** eight original songs in six styles, with a player in the menu, the settings and the pause screen. `M` skips to the next one on the road.
 - **Controls:** every key can be changed; gamepad with vibration.
+- **Full screen:** a button in the top right corner of every screen.
 
 Progress is saved in the browser's local storage.
 

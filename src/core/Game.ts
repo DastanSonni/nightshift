@@ -31,6 +31,7 @@ import { replayScreen, type ReplayScreen } from '../ui/replayScreen';
 import type { Bench, GameApi, ScreenId } from '../ui/screens';
 import { settings } from '../ui/settingsScreen';
 import { FpsMeter } from '../ui/FpsMeter';
+import { fullscreenButton } from '../ui/fullscreenButton';
 import { UIManager, type Screen } from '../ui/UIManager';
 import type { GhostLap } from '../ghost/GhostLap';
 import { GhostModel } from '../ghost/GhostModel';
@@ -128,7 +129,7 @@ export class Game implements GameApi {
     this.stage.quality = this.chosenQuality = this.save.settings.quality;
     this.camera = new CameraController(this.stage.camera);
     this.ui = new UIManager(uiRoot, this.audio);
-    uiRoot.append(this.fps.el);
+    uiRoot.append(this.fps.el, fullscreenButton() ?? '');
     this.audio.music.restore(this.save.settings.song, this.save.settings.musicPaused);
     this.audio.music.onChange = () => this.songChanged();
     this.input.onAction = (a) => {
