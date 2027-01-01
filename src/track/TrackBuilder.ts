@@ -33,7 +33,9 @@ export interface InstanceSpec { x: number; y: number; z: number; yaw?: number; s
 
 /** One InstancedMesh per spatial cell, so distant blocks are culled as a unit. */
 export function instances(geometry: BufferGeometry, material: Material, list: InstanceSpec[], opts: { shadow?: boolean; cell?: number; attribute?: { name: string; size: number; values: (i: number) => number[] } } = {}): Group {
-  const group = new Group(), cells = new Map<string, number[]>(), size = opts.cell ?? 260;
+  const group = new Group(), cells = new Map<string, number[]>();
+  // Detailed things in smaller groups: more draw calls, but far fewer triangles behind the camera.
+  const weight = ((geometry.index ?? geometry.getAttribute('position')).count / 3) * list.length, size = opts.cell ?? (weight > 15000 ? 100 : 260);
   list.forEach((s, i) => {
     const key = `${Math.floor(s.x / size)}:${Math.floor(s.z / size)}`;
     (cells.get(key) ?? cells.set(key, []).get(key)!).push(i);

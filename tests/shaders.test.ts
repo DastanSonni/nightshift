@@ -5,6 +5,7 @@ import { TRACKS } from '../src/data/tracks';
 import { WetReflection } from '../src/fx/WetReflection';
 import { buildingMaterial, roadMaterial, tunnelMaterial, vendingMaterial } from '../src/track/materials';
 import { foliageMaterial } from '../src/track/foliage';
+import '../src/core/matte';
 import '../src/vehicle/VehicleModel';
 
 /** Effects are patched into three's own shaders by text. An update of three that renames a line would drop them without an error. */

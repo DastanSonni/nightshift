@@ -1,5 +1,6 @@
 import { CanvasTexture, Group, InstancedMesh, Light, Matrix4, MeshBasicMaterial, Mesh, Scene } from 'three';
 import type { Material, MeshStandardMaterial } from 'three';
+import { easeLighting } from '../core/matte';
 import type { EnvironmentId, SceneManager } from '../core/SceneManager';
 import type { TrackId, WeatherId } from '../core/types';
 import type { QualityProfile } from '../data/quality';
@@ -9,6 +10,7 @@ import type { SolidBox } from '../vehicle/PhysicsWorld';
 import { industrial, tokyo, touge, type Scenery } from './scenery';
 import { pad } from './pad';
 import { arena, atlanta, daytona, laguna, longbeach, strip } from './circuits';
+import { splitLarge } from './chunks';
 import { momiji, shuto, spa } from './worlds';
 import { Terrain } from './Terrain';
 import { TrackBuilder } from './TrackBuilder';
@@ -55,6 +57,8 @@ export class LoadedTrack {
     this.builder.createLights(q.lampLights);
     this.solids = this.scenery.solids;
     this.scene.add(this.builder.group, this.scenery.group);
+    easeLighting(this.scene);
+    splitLarge(this.builder.group); splitLarge(this.scenery.group);
     // Nothing static moves: skip the per-frame matrix work.
     this.scene.updateMatrixWorld(true);
     this.follow(q);

@@ -90,7 +90,8 @@ const FINISH = /* glsl */ `
     gl_FragColor.rgb += (hash(gl_FragCoord.xy + 7.) - .5) * .014;
   }`;
 
-const BLOOM = 0.5, LEVELS = 5;
+/** The glow starts at a quarter of the picture's size: it is a blur, nobody sees its pixels. */
+const BLOOM = 0.28, LEVELS = 4;
 
 /**
  * The scene is drawn once into a multisampled buffer; the glow is built from small copies of it, and one last pass
@@ -138,7 +139,7 @@ export class PostFX {
       // Half the memory traffic of a 16-bit float buffer, and still brighter than white.
       const packed = this.renderer.extensions.has('EXT_color_buffer_float');
       this.target = new WebGLRenderTarget(w, h, { type: packed ? UnsignedInt101111Type : HalfFloatType, ...(packed ? { format: RGBFormat } : {}), samples: q.msaa });
-      if (q.bloom) for (let i = 0; i < LEVELS; i++) this.glow.push(new WebGLRenderTarget(1, 1, { type: HalfFloatType, depthBuffer: false, minFilter: LinearFilter, magFilter: LinearFilter }));
+      if (q.bloom) for (let i = 0; i < LEVELS; i++) this.glow.push(new WebGLRenderTarget(1, 1, { type: packed ? UnsignedInt101111Type : HalfFloatType, ...(packed ? { format: RGBFormat } : {}), depthBuffer: false, minFilter: LinearFilter, magFilter: LinearFilter }));
       this.finish = new ShaderMaterial({
         uniforms: { tDiffuse: { value: this.target.texture }, tGlow: { value: this.glow[0]?.texture ?? null }, uGlow: { value: 0 }, uFx: { value: 1 }, uSpeed: { value: 0 }, uNitro: { value: 0 }, uHit: { value: 0 }, uTime: { value: 0 }, uTint: { value: new Vector3(1, 1, 1) }, uMono: { value: 0 }, uStreak: { value: 0 }, uSharp: { value: 0 }, uTexel: { value: new Vector2() } },
         defines: { ...(q.screenFx ? { SCREEN_FX: '' } : {}), ...(q.msaa ? {} : { SMOOTH: '' }), ...(q.bloom ? { GLOW: '' } : {}) },
@@ -146,7 +147,7 @@ export class PostFX {
       });
     }
     this.target?.setSize(w, h);
-    this.glow.forEach((t, i) => t.setSize(Math.max(1, w >> (i + 1)), Math.max(1, h >> (i + 1))));
+    this.glow.forEach((t, i) => t.setSize(Math.max(1, w >> (i + 2)), Math.max(1, h >> (i + 2))));
   }
 
   private free(): void {
@@ -181,7 +182,7 @@ export class PostFX {
       for (let i = glow.length - 1; i > 0; i--) this.draw(this.up, glow[i].texture, glow[i - 1], glow[i]);
     }
     const u = finish.uniforms;
-    u.uGlow.value = (BLOOM * this.grade.glow) / Math.sqrt(LEVELS);
+    u.uGlow.value = BLOOM * this.grade.glow;
     u.uFx.value = this.motion;
     u.uSpeed.value = this.level.speed; u.uNitro.value = this.level.nitro; u.uHit.value = this.level.hit; u.uTime.value = this.time;
     u.uStreak.value = this.grade.streak; u.uSharp.value = this.sharpen; (u.uTexel.value as Vector2).set(1 / target.width, 1 / target.height);

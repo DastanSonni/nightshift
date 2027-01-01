@@ -30,6 +30,7 @@ const trim = new MeshStandardMaterial({ color: 0x0b0c0f, roughness: 0.62, metaln
 const tyreMat = new MeshStandardMaterial({ color: 0x0c0c0d, roughness: 0.92 });
 const chrome = new MeshStandardMaterial({ color: 0xb9bdc4, roughness: 0.28, metalness: 1 });
 const discMat = new MeshStandardMaterial({ color: 0x8d9096, roughness: 0.38, metalness: 0.95 });
+const shadeMat = new MeshBasicMaterial();
 const simpleDark = new MeshStandardMaterial({ color: 0x0b0d11, roughness: 0.35, side: DoubleSide }), simpleRim = new MeshStandardMaterial({ color: 0x8d949d, roughness: 0.4, metalness: 0.6 });
 const wellMat = new MeshBasicMaterial({ color: 0x020203, side: DoubleSide });
 const seamMat = new MeshBasicMaterial({ color: 0x0a0a0e, polygonOffset: true, polygonOffsetFactor: -1, polygonOffsetUnits: -2 });
@@ -270,11 +271,26 @@ export class VehicleModel {
       const at = (r: number, w: number, out: number) => place(new CylinderGeometry(r, r, w, 18), s * (W - width / 2 - 0.012 + out), dims.wheelRadius - this.chassis.position.y, kit.axleZ(front), 0, 0, Math.PI / 2);
       wheels.push(at(dims.wheelRadius, width * 0.94, 0)); rims.push(at(dims.wheelRadius * 0.66, width, 0));
     }
+    if (shadows) this.buildShade([parts.paint, painted, parts.glass, ...wheels]);
     const from = this.detail.length;
-    this.add(this.chassis, merge([parts.paint, painted]), this.paint, shadows);
+    this.add(this.chassis, merge([parts.paint, painted]), this.paint, false);
     this.add(this.chassis, merge([...dark, ...wheels]), simpleDark, false); this.add(this.chassis, merge(rims), simpleRim, false);
     this.add(this.chassis, parts.head.clone(), this.head, false); this.add(this.chassis, parts.tail.clone(), this.tail, false);
     this.simple.push(...this.detail.splice(from).filter((m) => { if (m.material !== this.ink) return true; m.removeFromParent(); return false; }));
+  }
+
+  /** One plain shape casts the shadow for the whole car: its outline is the same, for a tenth of the triangles. */
+  private buildShade(parts: BufferGeometry[]): void {
+    const g = merge(parts), mesh = new Mesh(g, shadeMat);
+    // Spoilers and other light parts go on casting their own.
+    for (const m of this.detail) if ((m.geometry.index ?? m.geometry.getAttribute('position')).count > 6000) m.castShadow = false;
+    // Empty except while the shadow map is being drawn.
+    g.setDrawRange(0, 0);
+    mesh.onBeforeShadow = () => g.setDrawRange(0, Infinity);
+    mesh.onAfterShadow = () => g.setDrawRange(0, 0);
+    mesh.castShadow = true;
+    this.chassis.add(mesh);
+    this.geometries.push(g);
   }
 
   /** Swap to the simple body a little way off. The mirror always gets the simple one. */

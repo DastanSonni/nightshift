@@ -66,7 +66,7 @@ export class WeatherSystem {
     scene.fog = this.fog;
     scene.background = this.fog.color;
     this.sky = new Mesh(new SphereGeometry(1, 40, 20), new ShaderMaterial({
-      side: BackSide, depthWrite: false, depthTest: false, fog: false,
+      side: BackSide, depthWrite: false, fog: false,
       uniforms: this.skyUniforms,
       vertexShader: 'varying vec3 d; void main(){ d = position; vec4 p = projectionMatrix * mat4(mat3(modelViewMatrix)) * vec4(position, 1.); gl_Position = p.xyww; }',
       fragmentShader: /* glsl */ `
@@ -86,7 +86,8 @@ export class WeatherSystem {
         }`,
     }));
     this.sky.frustumCulled = false;
-    this.sky.renderOrder = -10;
+    // Last of the solid things, so that only the sky in sight is worked out.
+    this.sky.renderOrder = 10;
     this.group.add(this.sky);
 
     this.hemi = new HemisphereLight();
