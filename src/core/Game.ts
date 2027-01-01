@@ -31,6 +31,7 @@ import { replayScreen, type ReplayScreen } from '../ui/replayScreen';
 import type { Bench, GameApi, ScreenId } from '../ui/screens';
 import { settings } from '../ui/settingsScreen';
 import { FpsMeter } from '../ui/FpsMeter';
+import { fullscreenButton } from '../ui/fullscreenButton';
 import { UIManager, type Screen } from '../ui/UIManager';
 import type { GhostLap } from '../ghost/GhostLap';
 import { GhostModel } from '../ghost/GhostModel';
@@ -87,8 +88,6 @@ const FIELD: Record<CarId, CarId[]> = {
 };
 const TONES: Record<Tone, [number, number, number]> = { natural: [1, 1, 1], warm: [1.16, 1, 0.8], cold: [0.84, 0.98, 1.2], mono: [1, 1, 1] };
 const STAGE_OFFSET: Record<Difficulty, number> = { rookie: -1, pro: 0, legend: 1 };
-/** Longest wait for shaders to compile in the background, ms. After that the first frame compiles the rest. */
-const COMPILE_LIMIT = 8000;
 const nextFrame = () => new Promise<void>((r) => requestAnimationFrame(() => setTimeout(r, 0)));
 
 /** Top level: owns every system and moves the game between its states. */
@@ -115,6 +114,8 @@ export class Game implements GameApi {
   private graphicsKey = '';
   /** The level the player last picked; the stage may be running below it. */
   private chosenQuality: Quality;
+  /** The level being prepared in the background. */
+  private nextQuality: Quality | null = null;
   private hitFx = 0;
   private readonly v = new Vector3();
   private readonly n = new Vector3();
@@ -128,7 +129,7 @@ export class Game implements GameApi {
     this.stage.quality = this.chosenQuality = this.save.settings.quality;
     this.camera = new CameraController(this.stage.camera);
     this.ui = new UIManager(uiRoot, this.audio);
-    uiRoot.append(this.fps.el);
+    uiRoot.append(this.fps.el, fullscreenButton() ?? '');
     this.audio.music.restore(this.save.settings.song, this.save.settings.musicPaused);
     this.audio.music.onChange = () => this.songChanged();
     this.input.onAction = (a) => {
@@ -147,7 +148,7 @@ export class Game implements GameApi {
   get save() { return this.store.data; }
 
   async init(): Promise<void> {
-    await Promise.all([initPhysics(), loadWheels(), loadBody(this.save.car), document.fonts.load('800 40px "Saira Extra Condensed"'), document.fonts.load('italic 900 40px "Overpass Variable"')]);
+    await Promise.all([initPhysics(), this.audio.ready, loadWheels(), loadBody(this.save.car), document.fonts.load('800 40px "Saira Extra Condensed"'), document.fonts.load('italic 900 40px "Overpass Variable"')]);
     this.garageScene = new GarageScene(this.stage);
     this.settingsChanged();
     this.camera.setMode(this.save.camera);
@@ -200,7 +201,7 @@ export class Game implements GameApi {
       this.chosenQuality = s.quality;
       this.sharpness.reset();
       this.stage.setResolution(1);
-      if (s.quality !== this.stage.quality) this.changeQuality(s.quality);
+      if (s.quality !== (this.nextQuality ?? this.stage.quality)) void this.changeQuality(s.quality);
     }
     if (this.session) {
       const { player, vehicles } = this.session.sim;
@@ -210,7 +211,12 @@ export class Game implements GameApi {
     }
   }
 
-  private changeQuality(q: Quality): void {
+  private async changeQuality(q: Quality): Promise<void> {
+    this.nextQuality = q;
+    if (this.session) await this.stage.compile(q);
+    // Another change may have overtaken this one.
+    if (this.nextQuality !== q) return;
+    this.nextQuality = null;
     this.stage.applyQuality(q);
     this.track?.world.follow(this.stage.profile);
   }
@@ -323,10 +329,9 @@ export class Game implements GameApi {
     this.updateView(0.016);
     // Send signs, boards and banners to the graphics card now, not when the first of them comes into view.
     world.scene.traverse((o) => { for (const m of [(o as Mesh).material ?? []].flat() as MeshStandardMaterial[]) for (const t of [m.map, m.emissiveMap]) if (t) this.stage.renderer.initTexture(t); });
-    await Promise.race([
-      this.stage.renderer.compileAsync(world.scene, this.stage.camera),
-      new Promise((done) => setTimeout(done, COMPILE_LIMIT)),
-    ]);
+    await this.stage.compile();
+    // The first picture is the slowest: let it pass behind the loading screen.
+    this.stage.render(0);
     await nextFrame();
     this.audio.duck(false);
     this.audio.music.enter('road');
@@ -709,7 +714,7 @@ export class Game implements GameApi {
     if (!this.sharpness.exhausted && !(scale === 1 && this.stage.quality !== quality)) return;
     const next = this.governor.frame(raw, this.stage.quality, quality);
     if (!next) return;
-    this.changeQuality(next);
+    void this.changeQuality(next);
     this.sharpness.reset();
     this.stage.setResolution(1);
     this.session?.hud.notify(`Graphics set to ${next}`);

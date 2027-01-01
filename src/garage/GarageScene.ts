@@ -10,6 +10,7 @@ import { MIRROR_GLSL } from '../fx/WetReflection';
 import { merge, place } from '../vehicle/geometry';
 import type { Bench } from '../ui/screens';
 import { bodySettled, loadBody } from '../vehicle/made';
+import { bodyCarved, carveBody } from '../vehicle/sedan/cache';
 import { VehicleModel } from '../vehicle/VehicleModel';
 
 /** Lamp power for a mid-grey car. */
@@ -170,9 +171,9 @@ export class GarageScene {
 
   /** Put a car on the platform. One whose body is still on its way takes the place of the last when it arrives. */
   show(id: CarId, visual: VisualTuning): void {
-    const turn = ++this.turn;
-    if (bodySettled(id)) this.place(id, visual);
-    else void loadBody(id).then(() => { if (turn === this.turn) this.place(id, visual); });
+    const turn = ++this.turn, wanted = () => turn === this.turn;
+    if (bodySettled(id) && (!this.model || bodyCarved(id))) this.place(id, visual);
+    else void loadBody(id).then(() => carveBody(id, CARS[id].dims, wanted)).then(() => { if (wanted()) this.place(id, visual); });
   }
 
   private place(id: CarId, visual: VisualTuning): void {

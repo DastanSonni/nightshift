@@ -281,7 +281,11 @@ legend { padding: 0; margin-bottom: 9px; color: var(--mute); }
 .hud-right { position: absolute; right: clamp(64px, 6.4vw, 100px); display: grid; gap: 5px; justify-items: end; }
 .pair { display: flex; gap: 11px; align-items: baseline; } .pair .value { min-width: 92px; text-align: right; }
 .clock { margin-bottom: 7px; } .clock .low { color: var(--tail); animation: pulse 0.5s infinite alternate; } @keyframes pulse { to { opacity: 0.55; } }
-.pause-button { position: absolute; right: clamp(12px, 2vw, 30px); top: clamp(12px, 2.4vh, 26px); width: 40px; height: 40px; pointer-events: auto; } .pause-button svg { width: 24px; margin: 8px; stroke: #fff; stroke-width: 4; opacity: 0.75; } .pause-button:hover svg { opacity: 1; }
+.pause-button, .fullscreen-button { position: absolute; right: clamp(12px, 2vw, 30px); top: clamp(12px, 2.4vh, 26px); width: 40px; height: 40px; pointer-events: auto; } .pause-button svg, .fullscreen-button svg { width: 24px; margin: 8px; stroke: #fff; stroke-width: 4; opacity: 0.75; } .pause-button:hover svg, .fullscreen-button:hover svg { opacity: 1; }
+.fullscreen-button { z-index: 6; } .fullscreen-button svg { fill: none; stroke-width: 2.5; }
+#ui:has(.pause-button) .fullscreen-button { margin-top: 44px; }
+#ui:has(.fullscreen-button) .bar { padding-right: 44px; }
+#ui:has(.photo.bare, .replay.idle) .fullscreen-button { opacity: 0; pointer-events: none; }
 .gauge { position: absolute; right: clamp(8px, 1.6vw, 26px); bottom: clamp(6px, 1.4vh, 18px); width: clamp(170px, 31vh, 268px); aspect-ratio: 1; }
 .dial { width: 100%; height: 100%; } .dial path { fill: none; }
 .face { fill: rgb(7 10 26 / 0.62); }

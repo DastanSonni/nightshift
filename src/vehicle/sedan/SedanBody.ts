@@ -23,7 +23,7 @@ const both = (g: BufferGeometry): BufferGeometry[] => [g, mirrorX(clean(g))];
 /** Builds a sedan from its design: carves the openings out of the surface and fills them with lamps, grilles and glass. */
 export class SedanBody {
   readonly surface: SedanSurface;
-  readonly parts: SedanParts;
+  parts!: SedanParts;
   /** Boot height at the trailing edge, and the undersides of both bumpers; the tuning parts are hung from these. */
   private readonly fine: number;
   /** Seen only from far off or in a puddle: openings stay dark holes, and nothing thinner than a hand is built. */
@@ -38,6 +38,9 @@ export class SedanBody {
   readonly shuts: { at: Vector3[]; up: Vector3[]; closed: boolean }[] = [];
   readonly handles: Vector3[] = [];
 
+  /** The carving, a few milliseconds at a time. The parts are there once it has run to the end. */
+  readonly work: Generator<void, void>;
+
   constructor(readonly d: SedanDesign, readonly dims: CarDims, cell: number, private readonly made?: MadeBody) {
     this.fine = cell / 2.2;
     this.plain = cell > 0.15;
@@ -45,6 +48,14 @@ export class SedanBody {
     this.deckY = s.cast('top', 0, s.L / 2 - 0.16).y;
     this.chinY = s.cast('front', 0, 0.3).y > 0 ? this.under('front') : 0.2;
     this.rearChinY = this.under('rear');
+    this.work = this.carve(cell);
+  }
+
+  /** Do whatever work is left now. */
+  finish(): this { while (!this.work.next().done); return this; }
+
+  private *carve(cell: number): Generator<void, void> {
+    const { d, made, surface: s } = this;
     const soup = made ? fromGeometry(made.skin) : polygonise(s.field, [s.W + 0.14, 1.56, s.L / 2 + 0.06], 0.1, cell);
     const bins: Bins = { glass: [], lens: [], tailLens: [], trim: [], gloss: [], chrome: [], seams: [], cavity: [], head: [], tail: [], reverse: [], plate: [] };
     const arch = carve(soup, (x, y, z) => (Math.abs(x) > s.W - 0.46 && y < 1 ? s.wheelDistance(y, z) - s.archR : 1), this.fine);
@@ -54,13 +65,17 @@ export class SedanBody {
       if (Math.abs(real - Math.abs(x)) < 0.03) soup.p[i * 3] = Math.sign(x) * real;
     }
     this.archLips(bins);
-    this.windows(soup, bins);
-    for (const o of d.openings) this.opening(soup, bins, o, 'front');
-    for (const o of d.rearOpenings) this.opening(soup, bins, o, 'rear');
+    yield;
+    yield* this.windows(soup, bins);
+    for (const o of d.openings) { yield; this.opening(soup, bins, o, 'front'); }
+    for (const o of d.rearOpenings) { yield; this.opening(soup, bins, o, 'rear'); }
+    yield;
     this.lamp(soup, bins, d.head, 'front');
+    yield;
     this.lamp(soup, bins, d.tailLamp, 'rear');
-    for (const v of d.intakes ?? []) this.intake(soup, bins, v);
-    if (!this.plain) for (const v of d.bonnetVents ?? []) this.bonnetVent(soup, bins, v);
+    for (const v of d.intakes ?? []) { yield; this.intake(soup, bins, v); }
+    if (!this.plain) for (const v of d.bonnetVents ?? []) { yield; this.bonnetVent(soup, bins, v); }
+    yield;
     this.panels(bins);
     this.fittings(bins);
     if (made) { bins.cavity.push(made.gaps.clone()); bins.chrome.push(made.handles.clone()); }
@@ -214,7 +229,7 @@ export class SedanBody {
     for (const g of edge) bins.cavity.push(...both(g));
   }
 
-  private windows(soup: Soup, bins: Bins): void {
+  private *windows(soup: Soup, bins: Bins): Generator<void, void> {
     const s = this.surface, { d } = this, { windows: w, cabin } = d, L = s.L;
     // Side glass follows the roof rail above and the belt below.
     const from = w.from * L, to = w.to * L, low = (z: number) => s.beltY(z) + 0.018, high = (z: number) => s.railY(z) - w.frame;
@@ -232,6 +247,7 @@ export class SedanBody {
     }
     // Screens, seen from the front and the back.
     for (const end of ['front', 'rear'] as const) {
+      yield;
       const g = end === 'front' ? d.screen : d.backlight, mid = lerp(cabin.roof[2][0], cabin.roof[cabin.roof.length - 3][0], 0.5) * L, y1 = g.top, y0 = g.base;
       const half = (y: number) => s.screenHalf(y, end) - g.pillar;
       const right: Corner[] = [0, 0.25, 0.5, 0.75, 1].map((t) => [half(lerp(y0, y1, t)), lerp(y0, y1, t) - (t === 1 ? 0.012 : 0), t === 0 || t === 1 ? 0.09 : 0.02] as Corner);

@@ -86,6 +86,7 @@ The foot brake never starts a slide: in a corner it slows the car and keeps it o
 - **Quality:** Low to Ultra, plus separate settings for shadows, bloom, reflections, rain, particles, anti-aliasing and resolution. If the frame rate drops, the game lowers sharpness first and the preset second. On fast screens the game keeps an even rhythm instead of an uneven higher one.
 - **Music:** eight original songs in six styles, with a player in the menu, the settings and the pause screen. `M` skips to the next one on the road.
 - **Controls:** every key can be changed; gamepad with vibration.
+- **Full screen:** a button in the top right corner of every screen.
 
 Progress is saved in the browser's local storage.
 
@@ -104,7 +105,7 @@ TypeScript, [Three.js](https://threejs.org), [Rapier](https://rapier.rs) and Web
 | `src/track` | `TrackPath` (the curve), `TrackBuilder`, `TrackManager`, scenery, terrain |
 | `src/garage` | `GarageScene`, `TuningSystem`, `ProgressionSystem` |
 | `src/fx` | Weather, particles, skid marks, wet reflections, post-processing |
-| `src/audio` | `AudioManager`, `VehicleAudio`, `Music` |
+| `src/audio` | `AudioManager`, `VehicleAudio`, `Music`; the cars are played live in the audio thread by `EngineVoice` and `ChassisVoice` (hear them all at `/dev/sound.html` with the dev server on) |
 | `src/ui` | `UIManager`, screens, HUD, styles |
 | `src/data` | Cars, tracks, parts, career, quality presets. Start here to rebalance the game |
 

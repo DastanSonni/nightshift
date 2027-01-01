@@ -44,7 +44,7 @@ describe('fitted parts', () => {
   });
   it.each(CAR_ORDER)('%s: no shut line turns back on itself', (id) => {
     SedanBody.recording = true;
-    const { shuts } = new SedanBody(DESIGNS[id]!, CARS[id].dims, 0.105);
+    const { shuts } = new SedanBody(DESIGNS[id]!, CARS[id].dims, 0.105).finish();
     SedanBody.recording = false;
     expect(shuts.length).toBeGreaterThan(0);
     for (const { at: p } of shuts) for (let i = 2; i < p.length; i++) expect(p[i].clone().sub(p[i - 1]).angleTo(p[i - 1].clone().sub(p[i - 2])), `${p[i].toArray()}`).toBeLessThan(0.8);
