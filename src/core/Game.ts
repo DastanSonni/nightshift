@@ -12,6 +12,7 @@ import { QuarterMile } from '../drift/QuarterMile';
 import { DriftPanel } from '../ui/DriftPanel';
 import { VehicleEffects } from '../fx/VehicleEffects';
 import { GarageScene } from '../garage/GarageScene';
+import { loadBody, loadWheels } from '../vehicle/made';
 import { ProgressionSystem, type RaceResult } from '../garage/ProgressionSystem';
 import { tunedSpec } from '../garage/TuningSystem';
 import { ChallengeTracker } from '../race/ChallengeTracker';
@@ -146,7 +147,7 @@ export class Game implements GameApi {
   get save() { return this.store.data; }
 
   async init(): Promise<void> {
-    await Promise.all([initPhysics(), document.fonts.load('800 40px "Saira Extra Condensed"'), document.fonts.load('italic 900 40px "Overpass Variable"')]);
+    await Promise.all([initPhysics(), loadWheels(), loadBody(this.save.car), document.fonts.load('800 40px "Saira Extra Condensed"'), document.fonts.load('italic 900 40px "Overpass Variable"')]);
     this.garageScene = new GarageScene(this.stage);
     this.settingsChanged();
     this.camera.setMode(this.save.camera);
@@ -288,6 +289,7 @@ export class Game implements GameApi {
     // Let the loading screen paint before the heavy work blocks the thread.
     await nextFrame();
     await nextFrame();
+    await loadBody(this.save.car);
     const key = `${config.track}:${config.weather}:${this.stage.quality}`;
     if (this.track?.key !== key) {
       this.track?.world.dispose();

@@ -21,7 +21,7 @@ A 3D street racing game that runs in the browser. Twelve tracks, ten cars with t
 |---|---|---|
 | ![Main menu](docs/menu.jpg) Main menu | ![Garage](docs/garage.jpg) Garage | ![Race results](docs/results.jpg) Results |
 
-Every car, building, texture, sound and piece of music is generated in code. The only files loaded are two open-source fonts. The outline of Spa-Francorchamps comes from [bacinger/f1-circuits](https://github.com/bacinger/f1-circuits) ([MIT](THIRD_PARTY.md), © 2019-2025 Tomislav Bacinger), drawn at three quarters of its real size; its hills are approximate. The game is not affiliated with any of the real circuits it is modelled on, and every sponsor on its banners is made up.
+Every car, building, texture, sound and piece of music is generated in code. The wheels and the bodies of all ten cars are then refined in Blender by the scripts in `tools/cars` (`node tools/cars/build.mjs`); besides those models, the only files loaded are two open-source fonts. The outline of Spa-Francorchamps comes from [bacinger/f1-circuits](https://github.com/bacinger/f1-circuits) ([MIT](THIRD_PARTY.md), © 2019-2025 Tomislav Bacinger), drawn at three quarters of its real size; its hills are approximate. The game is not affiliated with any of the real circuits it is modelled on, and every sponsor on its banners is made up.
 
 ## Run it
 
@@ -117,7 +117,7 @@ NIGHTSHIFT: 3D-гонки по ночным улицам прямо в брау�
 - **Режимы:** гонка по кругу, драг, тогэ, дрифт, гонка на время, свободная езда и карьера из 16 событий.
 - **Ещё:** бёрнаут, тюнинг, повторы, призрак лучшего круга, испытания, фоторежим.
 
-Все модели, текстуры, звуки и музыка создаются кодом.
+Все модели, текстуры, звуки и музыка создаются кодом; колёса и кузова всех десяти машин дорабатываются в Blender скриптами из `tools/cars`.
 
 ```bash
 npm install
