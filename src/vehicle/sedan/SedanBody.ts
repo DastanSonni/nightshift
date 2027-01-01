@@ -4,7 +4,7 @@ import type { CarDims } from '../../core/types';
 import { clean, merge, mirrorX, place } from '../geometry';
 import { ellipse, inside, outline, through, type Corner, type Pt } from './curves';
 import type { Lamp, Opening, SedanDesign } from './design';
-import { carve, polygonise, toGeometry, type Field, type Soup } from './mesher';
+import { carve, fromGeometry, polygonise, toGeometry, type Field, type Soup } from './mesher';
 import { SedanSurface, type View } from './surface';
 
 /** Geometry of a finished body, one entry per material. */
@@ -14,6 +14,8 @@ export interface SedanParts {
   head: BufferGeometry; tail: BufferGeometry; reverse: BufferGeometry; plate: BufferGeometry;
   stripes: BufferGeometry | null;
 }
+/** A body finished in Blender, see `tools/cars`: shut lines are real gaps in `skin`, and the finer fittings come ready made. */
+export interface MadeBody { skin: BufferGeometry; gaps: BufferGeometry; handles: BufferGeometry; wing: BufferGeometry }
 type Bins = Record<Exclude<keyof SedanParts, 'paint' | 'stripes'>, BufferGeometry[]>;
 
 const both = (g: BufferGeometry): BufferGeometry[] => [g, mirrorX(clean(g))];
@@ -28,18 +30,29 @@ export class SedanBody {
   private readonly plain: boolean;
   readonly deckY: number;
   readonly chinY: number;
+  /** Set by the export tool only. */
+  static recording = false;
   readonly rearChinY: number;
 
-  constructor(readonly d: SedanDesign, readonly dims: CarDims, cell: number) {
+  /** Course of every shut line and the middle of every door handle, for cutting them in Blender. */
+  readonly shuts: { at: Vector3[]; up: Vector3[]; closed: boolean }[] = [];
+  readonly handles: Vector3[] = [];
+
+  constructor(readonly d: SedanDesign, readonly dims: CarDims, cell: number, private readonly made?: MadeBody) {
     this.fine = cell / 2.2;
     this.plain = cell > 0.15;
     const s = (this.surface = new SedanSurface(d, dims));
     this.deckY = s.cast('top', 0, s.L / 2 - 0.16).y;
     this.chinY = s.cast('front', 0, 0.3).y > 0 ? this.under('front') : 0.2;
     this.rearChinY = this.under('rear');
-    const soup = polygonise(s.field, [s.W + 0.14, 1.56, s.L / 2 + 0.06], 0.1, cell);
+    const soup = made ? fromGeometry(made.skin) : polygonise(s.field, [s.W + 0.14, 1.56, s.L / 2 + 0.06], 0.1, cell);
     const bins: Bins = { glass: [], lens: [], tailLens: [], trim: [], gloss: [], chrome: [], seams: [], cavity: [], head: [], tail: [], reverse: [], plate: [] };
-    carve(soup, (x, y, z) => (Math.abs(x) > s.W - 0.46 && y < 1 ? s.wheelDistance(y, z) - s.archR : 1), this.fine);
+    const arch = carve(soup, (x, y, z) => (Math.abs(x) > s.W - 0.46 && y < 1 ? s.wheelDistance(y, z) - s.archR : 1), this.fine);
+    // The cut runs along flat facets: put its points back on the curved body, or the arch has a ragged edge.
+    for (const i of arch.rim ?? []) {
+      const x = soup.p[i * 3], real = s.cast('side', soup.p[i * 3 + 2], Math.max(soup.p[i * 3 + 1], 0.14)).x;
+      if (Math.abs(real - Math.abs(x)) < 0.03) soup.p[i * 3] = Math.sign(x) * real;
+    }
     this.archLips(bins);
     this.windows(soup, bins);
     for (const o of d.openings) this.opening(soup, bins, o, 'front');
@@ -50,12 +63,15 @@ export class SedanBody {
     if (!this.plain) for (const v of d.bonnetVents ?? []) this.bonnetVent(soup, bins, v);
     this.panels(bins);
     this.fittings(bins);
+    if (made) { bins.cavity.push(made.gaps.clone()); bins.chrome.push(made.handles.clone()); }
     this.parts = {
       paint: toGeometry(soup), stripes: d.stripes ? this.stripes() : null,
       ...(Object.fromEntries(Object.entries(bins).map(([k, list]) => [k, list.length ? merge(list) : new BoxGeometry(0.001, 0.001, 0.001).translate(0, 0.4, 0)])) as Omit<SedanParts, 'paint' | 'stripes'>),
     };
   }
 
+  /** Whether the shut lines are real gaps. */
+  get cut(): boolean { return !!this.made; }
   axleZ(front: boolean): number { return this.surface.axleZ(front); }
 
   private under(end: 'front' | 'rear'): number {
@@ -91,7 +107,12 @@ export class SedanBody {
 
   /** A shut line. Its normals point across it instead of up, so that the shader can keep it from getting thinner than a pixel. */
   private seam(view: View, pts: Pt[]): BufferGeometry {
-    const g = this.ribbon(view, pts, 0.0065), p = g.getAttribute('position'), n = g.getAttribute('normal'), a = new Vector3(), b = new Vector3();
+    const s = this.surface, closed = pts.length > 3 && Math.hypot(pts[0][0] - pts[pts.length - 1][0], pts[0][1] - pts[pts.length - 1][1]) < 1e-3, at: Vector3[] = [];
+    if (SedanBody.recording) {
+      pts.forEach(([a, b], i) => { const [c, d] = pts[i + 1] ?? [a, b], n = Math.max(1, Math.ceil(Math.hypot(c - a, d - b) / 0.016)); if (i < pts.length - 1) for (let k = 0; k < n; k++) at.push(s.cast(view, lerp(a, c, k / n), lerp(b, d, k / n))); else if (!closed) at.push(s.cast(view, a, b)); });
+      this.shuts.push({ at, up: at.map((p) => s.normal(p)), closed });
+    }
+    const g = this.ribbon(view, pts, this.made ? 0.0045 : 0.0065), p = g.getAttribute('position'), n = g.getAttribute('normal'), a = new Vector3(), b = new Vector3();
     for (let i = 0; i < p.count; i += 2) {
       b.fromBufferAttribute(p, i + 1).sub(a.fromBufferAttribute(p, i)).normalize();
       n.setXYZ(i, -b.x, -b.y, -b.z); n.setXYZ(i + 1, b.x, b.y, b.z);
@@ -305,19 +326,23 @@ export class SedanBody {
     const s = this.surface, { d } = this, L = s.L, line = (view: View, pts: Pt[], pair = true) => bins.seams.push(...(pair ? both(this.seam(view, through(pts, 6))) : [this.seam(view, through(pts, 6))]));
     const w = d.windows, zb = w.pillar * L, sill = Math.max(d.sill[1][1] + 0.115, 0.27), belt = (z: number) => s.beltY(z) + 0.006, r = s.archR + 0.035;
     // Doors: the front one runs from the wing to the middle pillar, the rear one wraps round the back wheel.
-    const coupe = d.doors === 2, front = w.from * L + 0.06, foot = Math.max(s.zf + r + 0.07, coupe ? front - 0.16 : -9), rear = lerp(zb, w.to * L, 0.8), wheelY = this.dims.wheelRadius;
-    line('side', [[front, belt(front)], [lerp(front, foot, 0.35), 0.66], [foot, 0.45], [foot + 0.01, sill + 0.05], [foot + 0.07, sill]]);
+    // The leading edge stays behind the vents in the front wing.
+    const gill = Math.max(-9, ...(d.vents ?? []).flat().map(([z]) => z * L + 0.035));
+    const coupe = d.doors === 2, front = w.from * L + 0.06, foot = Math.max(s.zf + r + 0.07, gill, coupe ? front - 0.16 : -9), rear = lerp(zb, w.to * L, 0.8), wheelY = this.dims.wheelRadius;
+    // Even steps along the sill: a long one next to a short one makes the curve loop back on itself.
+    const along = (a: number, b: number): Pt[] => { const n = Math.ceil((b - a) / 0.2); return Array.from({ length: n + 1 }, (_, i) => [lerp(a, b, i / n), sill]); };
+    const leading: Pt[] = [[front, belt(front)], [lerp(front, foot, 0.35), 0.66], [foot, 0.45], [foot + 0.01, sill + 0.05], [foot + 0.07, sill]];
     if (coupe) {
       const end = Math.min(zb + 0.02, s.zr - r - 0.06);
-      line('side', [[foot + 0.07, sill], [lerp(foot, end, 0.5), sill], [end - 0.09, sill]]);
-      line('side', [[zb + 0.012, belt(zb)], [end + 0.015, 0.62], [end - 0.005, sill + 0.09], [end - 0.03, sill + 0.025], [end - 0.09, sill]]);
+      line('side', [...leading, ...along(foot + 0.16, end - 0.18), [end - 0.09, sill], [end - 0.03, sill + 0.025], [end - 0.005, sill + 0.09], [end + 0.015, 0.62], [zb + 0.012, belt(zb)]]);
     } else {
-      line('side', [[foot + 0.07, sill], [zb, sill], [s.zr - r - 0.1, sill]]);
       line('side', [[zb + 0.012, belt(zb)], [zb + 0.02, 0.6], [zb + 0.012, sill + 0.004]]);
     }
     const round: Pt[] = [];
-    for (let i = 0; i <= 8; i++) { const a = lerp(Math.PI * 1.03, Math.PI * 0.66, i / 8); round.push([s.zr + Math.cos(a) * r, wheelY + Math.sin(a) * r]); }
-    if (!coupe) line('side', [[s.zr - r - 0.1, sill], [s.zr - r - 0.02, sill + 0.05], ...round, [rear, belt(rear)]]);
+    // Join the arch above the corner of the sill.
+    const join = Math.PI - Math.asin((sill + 0.06 - wheelY) / r);
+    for (let i = 0; i <= 8; i++) { const a = lerp(join, Math.PI * 0.66, i / 8); round.push([s.zr + Math.cos(a) * r, wheelY + Math.sin(a) * r]); }
+    if (!coupe) line('side', [...leading, ...along(foot + 0.16, s.zr - r - 0.2), [s.zr - r - 0.1, sill], [s.zr - r - 0.03, sill + 0.016], ...round, [rear, belt(rear)]]);
     // Filler cap, drawn like everything else.
     // High enough to clear the rolled lip of the arch.
     const capZ = 0.24, capY = Math.max(s.creaseY(s.zr) - 0.05, wheelY + this.d.arch.lift + Math.sqrt((s.archR + 0.115) ** 2 - capZ ** 2));
@@ -372,6 +397,8 @@ export class SedanBody {
     // Handles sit on the crease.
     for (const z of [w.pillar * L - 0.17, ...(d.doors ? [] : [lerp(w.pillar * L, w.to * L, 0.8) - 0.15])]) {
       const y = s.creaseY(z) + 0.002, p = s.cast('side', z, y);
+      this.handles.push(p.clone());
+      if (this.made) continue;
       bins.chrome.push(...both(place(new CapsuleGeometry(0.0105, 0.15, 4, 10).rotateX(Math.PI / 2), p.x + 0.012, p.y, p.z)));
       const hollow = this.skin('side', ellipse(z, y - 0.004, 0.06, 0.02, 20), 0.0015);
       // An area, not a line: nothing for the shader to widen.
@@ -473,6 +500,7 @@ export class SedanBody {
       list.push(blade(row(28, (u) => { const x = u * half * 0.97, zz = z - this.d.tail.sweep * 0.8 * u * u * u * u; return [x, deck(x, zz) + 0.008 - 0.014 * u ** 8, zz]; }), 0.17, 0.05, 0.22));
       return { paint: merge(list), dark: null };
     }
+    if (kind === 2 && this.made) return { paint: this.made.wing.clone(), dark: null };
     if (kind === 2) {
       // The feet stand on the flat of the boot: further out it rolls down into the lamps.
       const z = L / 2 - 0.27, chord = 0.19, y = deck(0, z) + 0.135, low = (x: number) => Math.min(deck(x, z - chord / 2), deck(x, z + chord / 2));

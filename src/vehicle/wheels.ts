@@ -1,6 +1,7 @@
 import { BufferAttribute, BufferGeometry, CylinderGeometry, LatheGeometry, SphereGeometry, TorusGeometry, Vector2 } from 'three';
 import { lerp, smoothstep } from '../core/math';
 import { clean, merge, place } from './geometry';
+import { madeRim } from './made';
 
 export interface WheelParts { tyre: BufferGeometry; rim: BufferGeometry; dark: BufferGeometry; disc: BufferGeometry; caliper: BufferGeometry }
 
@@ -32,6 +33,7 @@ export function wheelGeometry(radius: number, width: number, style: number, fine
   const wall = (s: number): [number, number][] => [[rr * 0.99, s * hw * 0.8], [rr * 1.03, s * hw * 0.93], [lerp(rr, radius, 0.35), s * hw * 1.01], [lerp(rr, radius, 0.42), s * hw * 1.0], [lerp(rr, radius, 0.7), s * hw * 0.98], [radius * 0.972, s * hw * 0.9], [radius * 0.993, s * hw * 0.78]];
   const tyre = lathe([...wall(-1), ...tread, ...wall(1).reverse()], seg);
   const barrel = lathe([[rr * 0.95, -hw * 0.85], [rr * 0.9, -hw * 0.3], [rr * 0.9, hw * 0.35], [rr * 0.965, hw * 0.72]], seg);
+  const made = fine ? madeRim(style) : undefined;
   const rim: BufferGeometry[] = [lathe([[rr * 0.93, hw * 0.55], [rr * 0.955, hw * 0.84], [rr * 0.985, hw * 0.955], [rr * 1.015, hw * 0.97], [rr * 1.03, hw * 0.9], [rr * 1.02, hw * 0.8]], seg)], dark: BufferGeometry[] = [barrel];
   // The face is dished: hub set back, spokes sweeping out to the lip.
   const face = (deep: number) => (t: number) => hw * lerp(0.62 - deep, 0.8, t ** 1.6);
@@ -62,5 +64,10 @@ export function wheelGeometry(radius: number, width: number, style: number, fine
     p.setXYZ(i, at + 0.01 + x, Math.sin(a) * r, -Math.cos(a) * r);
   }
   cal.computeVertexNormals();
+  if (made) {
+    // Cast for one size of tyre and stretched to fit; the drilled disc behind it is still drawn here.
+    const fit = (g: BufferGeometry) => g.clone().scale(hw / 0.13, radius / 0.33, radius / 0.33);
+    rim.splice(0, rim.length, fit(made.rim)); dark.splice(0, dark.length, ...dark.slice(-24), fit(made.dark));
+  }
   return { tyre: clean(tyre), rim: merge(rim), dark: merge(dark), disc: merge(disc), caliper: clean(cal.rotateX(0.35)) };
 }

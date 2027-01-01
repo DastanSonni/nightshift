@@ -4,9 +4,11 @@ import { SceneManager } from '../src/core/SceneManager';
 import type { CarId } from '../src/core/types';
 import { CARS } from '../src/data/cars';
 import { defaultVisual } from '../src/data/parts';
+import { loadBody, loadWheels } from '../src/vehicle/made';
 import { VehicleModel } from '../src/vehicle/VehicleModel';
 
 const q = new URLSearchParams(location.search), ids = (q.get('car') ?? 'tsuki').split(',') as CarId[], views = (q.get('views') ?? 'q1,side,q2,front,rear,top').split(',');
+if (q.get('made') !== '0') await Promise.all([loadWheels(), ...ids.map(loadBody)]);
 const cols = Number(q.get('cols') ?? 3), w = Number(q.get('w') ?? 620), h = Number(q.get('h') ?? 400), bg = q.get('bg') ?? '#8d939c';
 const canvas = document.getElementById('view') as HTMLCanvasElement, stage = new SceneManager(canvas), r = stage.renderer;
 const cells = ids.length * views.length, rows = Math.ceil(cells / cols);
@@ -37,6 +39,7 @@ const t0 = performance.now(), scenes = ids.map((id) => {
   const floor = new Mesh(new PlaneGeometry(200, 200).rotateX(-Math.PI / 2), new MeshStandardMaterial({ color: bg, roughness: 1 }));
   floor.receiveShadow = true;
   const m = VehicleModel.prepare(new VehicleModel(CARS[id], v, { headlight: false, shadows: true, interior: q.get('coarse') === null }));
+  if (q.get('dent')) m.dent([[0.9, -0.3], [0.5, -2.1]].map(([x, z]) => ({ point: new Vector3(x, 0.55, z), strength: Number(q.get('dent')) })));
   m.setLights(q.get('lights') !== '0');
   if (q.get('ink') === '0') m.root.traverse((o) => { if (o.parent instanceof Mesh) o.visible = false; });
   s.add(floor, m.root);

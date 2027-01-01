@@ -45,27 +45,34 @@ const onPanel = <T extends Material>(m: T): T => {
   return m;
 };
 /** Shut lines. One thinner than a pixel would break up into dashes, so it stays a pixel wide and turns fainter instead. */
-const seamMat = new MeshBasicMaterial({ color: 0x0a0a0e, transparent: true, depthWrite: false });
-seamMat.onBeforeCompile = (s) => {
+const seamMaterial = (width: number, cut: boolean): MeshBasicMaterial => {
+const m = new MeshBasicMaterial({ color: 0x0a0a0e, transparent: true, depthWrite: false });
+m.customProgramCacheKey = () => `seam ${width} ${cut}`;
+m.onBeforeCompile = (s) => {
   s.uniforms.uPicture = picture;
   s.vertexShader = s.vertexShader.replace('#include <common>', '#include <common>\nuniform vec2 uPicture; varying float vInk;')
     .replace('#include <project_vertex>', `#include <project_vertex>
       ${NEARER}
       vInk = 1.;
-      vec4 mid = projectionMatrix * (mvPosition - vec4(mat3(modelViewMatrix) * normal * .00325, 0.));
+      vec4 mid = projectionMatrix * (mvPosition - vec4(mat3(modelViewMatrix) * normal * ${(width / 2).toFixed(5)}, 0.));
       vec2 across = (gl_Position.xy / gl_Position.w - mid.xy / mid.w) * uPicture * .5;
       float half_ = length(across);
       if (dot(normal, normal) > .5 && half_ > 1e-5 && half_ < .75) {
         gl_Position.xy += across * (.75 / half_ - 1.) / (uPicture * .5) * gl_Position.w;
         vInk = pow(half_ / .75, .6);
-      }`);
+      }
+      // Close by, a gap that is really cut into the panel shows itself.
+      ${cut ? 'vInk *= 1. - smoothstep(1.5, 3., half_);' : ''}`);
   s.fragmentShader = s.fragmentShader.replace('#include <common>', '#include <common>\nvarying float vInk;').replace('#include <color_fragment>', '#include <color_fragment>\ndiffuseColor.a *= vInk;');
 };
+return m;
+};
+const seamMat = seamMaterial(0.0065, false), cutSeamMat = seamMaterial(0.0045, true);
 const interiorMat = new MeshStandardMaterial({ color: 0x15161b, roughness: 0.85, side: DoubleSide });
 const glossMat = new MeshPhysicalMaterial({ color: 0x07080a, roughness: 0.16, clearcoat: 0.6, side: DoubleSide });
 const cavityMat = new MeshStandardMaterial({ color: 0x08090b, roughness: 1, metalness: 0, envMapIntensity: 0.3, side: DoubleSide });
 const pipeInner = new MeshBasicMaterial({ color: 0x050302 });
-const shared = new Set<Material>([trim, tyreMat, chrome, discMat, wellMat, seamMat, interiorMat, pipeInner, glossMat, cavityMat, simpleDark, simpleRim]);
+const shared = new Set<Material>([trim, tyreMat, chrome, discMat, wellMat, seamMat, cutSeamMat, interiorMat, pipeInner, glossMat, cavityMat, simpleDark, simpleRim]);
 
 function radialTexture(draw: (g: CanvasRenderingContext2D, s: number) => void, s = 128): CanvasTexture {
   const c = document.createElement('canvas');
@@ -239,7 +246,7 @@ export class VehicleModel {
     this.add(this.chassis, copy(parts.head), this.head, false, true);
     this.add(this.chassis, copy(parts.tail), this.tail, false, true);
     this.add(this.chassis, copy(parts.reverse), this.reverse, false, true);
-    const seams = this.add(this.chassis, (this.seams = copy(parts.seams)), seamMat, false, true);
+    const seams = this.add(this.chassis, (this.seams = copy(parts.seams)), body.cut ? cutSeamMat : seamMat, false, true);
     seams.onBeforeRender = (r) => { const t = r.getRenderTarget(); if (t) picture.value.set(t.width, t.height); else r.getDrawingBufferSize(picture.value); };
     this.add(this.chassis, copy(parts.gloss), glossMat, false, true);
     this.add(this.chassis, copy(parts.chrome), chrome, false, true);

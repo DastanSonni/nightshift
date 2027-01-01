@@ -9,6 +9,7 @@ import { CARS } from '../data/cars';
 import { MIRROR_GLSL } from '../fx/WetReflection';
 import { merge, place } from '../vehicle/geometry';
 import type { Bench } from '../ui/screens';
+import { bodySettled, loadBody } from '../vehicle/made';
 import { VehicleModel } from '../vehicle/VehicleModel';
 
 /** Lamp power for a mid-grey car. */
@@ -43,6 +44,8 @@ export class GarageScene {
   private readonly rim: SpotLight;
   private readonly fill = new SpotLight(0xdfe8ff, FILL, 18, 0.75, 1, 1.4);
   private bench: Bench = 'paint';
+  /** Counts calls to show, so that a body arriving late cannot replace a newer choice. */
+  private turn = 0;
   /** Travelling to a bench; the slow orbit waits until the hand lets go. */
   private settled = true;
   /** Seconds left of the entrance: the car rolls up out of the dark while the lights come on. */
@@ -165,7 +168,14 @@ export class GarageScene {
     this.scene.add(m);
   }
 
+  /** Put a car on the platform. One whose body is still on its way takes the place of the last when it arrives. */
   show(id: CarId, visual: VisualTuning): void {
+    const turn = ++this.turn;
+    if (bodySettled(id)) this.place(id, visual);
+    else void loadBody(id).then(() => { if (turn === this.turn) this.place(id, visual); });
+  }
+
+  private place(id: CarId, visual: VisualTuning): void {
     const spin = this.model?.root.rotation.y ?? 0, changed = this.model?.def.id !== id;
     this.model?.dispose();
     this.model = VehicleModel.prepare(new VehicleModel(CARS[id], visual, { headlight: false, shadows: true, interior: true }));

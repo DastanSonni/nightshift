@@ -118,6 +118,9 @@ export function carve(s: Soup, d: Field, fine: number): Soup {
   return { p, n, idx: gone, rim: new Set(shared[1].values()) };
 }
 
+/** The other way round: a finished mesh, ready to be carved. */
+export const fromGeometry = (g: BufferGeometry): Soup => ({ p: Array.from(g.getAttribute('position').array), n: Array.from(g.getAttribute('normal').array), idx: Array.from(g.index!.array) });
+
 /** Drop unused vertices and hand the mesh to three.js. */
 export function toGeometry(s: Soup): BufferGeometry {
   const map = new Int32Array(s.p.length / 3).fill(-1), p: number[] = [], n: number[] = [], idx = new Uint32Array(s.idx.length);
