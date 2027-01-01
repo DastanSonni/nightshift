@@ -14,6 +14,7 @@ import { levelFor, recordKey, xpForLevel, type ProgressionSystem, type RaceResul
 import { driftRating, gains, MAX_STAGE, partPrice, rating, tunedSpec } from '../garage/TuningSystem';
 import type { Standing } from '../race/standings';
 import { h, money } from './dom';
+import { icon, iconButton, type IconName } from './icons';
 import { musicPlayer } from './musicPlayer';
 import { mapShape, trackMap } from './trackMap';
 import type { Screen } from './UIManager';
@@ -68,7 +69,7 @@ const wallet = (g: GameApi) => {
     h('div', { class: 'rank' }, h('span', null, `Level ${level}`), h('i', { style: `--p:${((save.xp - from) / (to - from)).toFixed(3)}` }), h('span', null, `${save.rep.toLocaleString('en-US')} rep`)));
 };
 export const header = (g: GameApi, title: string, back: () => void, note?: string) => h('header', { class: 'bar' },
-  h('button', { class: 'back', onclick: () => { g.sound('pick'); back(); } }, 'Back'), h('div', null, h('h1', null, title), note ? h('p', null, note) : null), wallet(g));
+  iconButton('back', 'Back', () => { g.sound('pick'); back(); }, 'back'), h('div', null, h('h1', null, title), note ? h('p', null, note) : null), wallet(g));
 
 /** A row whose value changes with a click, the arrow keys, or the two side buttons. */
 export function stepper<T>(label: string, options: readonly T[], value: T, name: (v: T) => string, set: (v: T) => void, key = label): HTMLElement {
@@ -78,20 +79,20 @@ export function stepper<T>(label: string, options: readonly T[], value: T, name:
 }
 
 export function mainMenu(g: GameApi): Screen {
-  const entry = (label: string, note: string, run: () => void, first = false) => h('button', { class: 'menu-item', 'data-first': first || undefined, onclick: () => { g.sound('pick'); run(); } }, h('span', { class: 'name' }, label), h('span', { class: 'note' }, note));
+  const entry = (sign: IconName, label: string, note: string, run: () => void, first = false) => h('button', { class: `menu-item${first ? ' on' : ''}`, 'data-first': first || undefined, onclick: () => { g.sound('pick'); run(); } }, icon(sign), h('span', { class: 'name' }, label), h('span', { class: 'note' }, note));
   const next = CAREER.find((e) => !g.save.career.includes(e.id)), player = musicPlayer(g.music);
   const list = h('nav', { class: 'menu', 'aria-label': 'Main menu' },
-    entry('START RACE', `${modeName(g.save.race)}, ${TRACKS[g.save.race.track].name}`, () => g.go('setup'), true),
-    entry('CAREER', next ? `Next: ${next.title}, ${next.time}` : 'Night complete', () => g.go('career')),
-    entry('CHALLENGES', `${Object.values(g.save.challenges).filter((c) => c.medal).length} of ${CHALLENGES.length} with a medal`, () => g.go('challenges')),
-    entry('RACE MODES', 'Circuit, touge, drift, time attack, free roam, drift test', () => g.go('modes')),
-    entry('GARAGE', `Paint, wheels, body kit, suspension, performance`, () => g.go('garage')),
-    entry('CAR SELECT', `${g.save.cars.length} of ${CAR_ORDER.length} owned`, () => g.go('cars')),
-    entry('TRACK SELECT', 'Twelve roads, from Shinjuku to Daytona', () => g.go('tracks')),
-    entry('SETTINGS', 'Graphics, audio, controls, gameplay', () => g.go('settings')));
-  // The lane marker slides to whichever item is active, like a car changing lanes.
+    entry('flag', 'Start race', `${modeName(g.save.race)}, ${TRACKS[g.save.race.track].name}`, () => g.go('setup'), true),
+    entry('moon', 'Career', next ? `Next: ${next.title}, ${next.time}` : 'Night complete', () => g.go('career')),
+    entry('trophy', 'Challenges', `${Object.values(g.save.challenges).filter((c) => c.medal).length} of ${CHALLENGES.length} with a medal`, () => g.go('challenges')),
+    entry('modes', 'Race modes', 'Circuit, touge, drift, time attack, free roam, drift test', () => g.go('modes')),
+    entry('garage', 'Garage', `Paint, wheels, body kit, suspension, performance`, () => g.go('garage')),
+    entry('car', 'Car select', `${g.save.cars.length} of ${CAR_ORDER.length} owned`, () => g.go('cars')),
+    entry('track', 'Track select', 'Twelve roads, from Shinjuku to Daytona', () => g.go('tracks')),
+    entry('settings', 'Settings', 'Graphics, audio, controls, gameplay', () => g.go('settings')));
+  // The marker slides under whichever item is active, like a car changing lanes.
   const marker = h('i', { class: 'marker' });
-  const follow = (e: Event) => { const b = (e.target as Element).closest<HTMLElement>('.menu-item'); if (b) marker.style.transform = `translateY(${b.offsetTop}px)`; };
+  const follow = (e: Event) => { const b = (e.target as Element).closest<HTMLElement>('.menu-item'); if (!b) return; marker.style.transform = `translateY(${b.offsetTop}px)`; list.querySelector('.on')?.classList.remove('on'); b.classList.add('on'); };
   list.prepend(marker);
   list.addEventListener('focusin', follow);
   list.addEventListener('pointerover', follow);
@@ -309,9 +310,9 @@ export function loading(config: RaceConfig): Screen {
 }
 
 export function pause(o: { where: string; music: Music; resume(): void; photo(): void; restart(): void; settings(): void; quit(): void; roaming: boolean }): Screen {
-  const b = (label: string, run: () => void, first = false) => h('button', { class: 'menu-item', 'data-first': first || undefined, onclick: run }, h('span', { class: 'name' }, label));
+  const b = (sign: IconName, label: string, run: () => void, first = false) => iconButton(sign, label, run, first ? 'main' : '', { 'data-first': first || undefined });
   const player = musicPlayer(o.music);
-  return { back: o.resume, song: player.update, el: h('section', { class: 'screen pause' }, h('div', null, h('h1', null, 'Paused'), h('p', null, o.where)), h('nav', { class: 'menu' }, b('RESUME', o.resume, true), b(o.roaming ? 'START AGAIN' : 'RESTART', o.restart), b('PHOTO MODE', o.photo), b('SETTINGS', o.settings), b(o.roaming ? 'BANK POINTS AND LEAVE' : 'MAIN MENU', o.quit)), player.el) };
+  return { back: o.resume, song: player.update, el: h('section', { class: 'screen pause' }, h('div', null, h('h1', null, 'Paused'), h('p', null, o.where)), h('nav', { class: 'tiles', 'aria-label': 'Paused' }, b('play', 'Resume', o.resume, true), b('restart', o.roaming ? 'Start again' : 'Restart', o.restart), b('camera', 'Photo mode', o.photo), b('settings', 'Settings', o.settings), b('home', o.roaming ? 'Bank points and leave' : 'Main menu', o.quit)), player.el) };
 }
 
 const disc = (medal: number, on = true) => h('i', { class: `disc m${medal}${on ? '' : ' empty'}`, 'aria-hidden': 'true' });
@@ -373,9 +374,9 @@ export function results(r: RaceResult, reward: Reward, o: ResultsView): Screen &
   ].filter((n): n is string => !!n);
 
   // After a passed shift the way on is the next one; otherwise another try.
-  const onward = reward.careerPassed, button = (label: string, run: () => void, main: boolean) => h('button', { class: main ? 'go' : 'plain', 'data-first': main || undefined, onclick: run }, label);
-  const again = button('RESTART', o.restart, !onward), out = button(event ? 'CAREER' : challenge ? 'CHALLENGES' : 'MAIN MENU', o.menu, onward);
-  const rest = [button('REPLAY', o.replay, false), button('GARAGE', o.garage, false)], medal = did ? did.medal : solo ? reward.medal : 0;
+  const onward = reward.careerPassed, button = (sign: IconName, label: string, run: () => void, main: boolean) => iconButton(sign, label, run, main ? 'main' : '', { 'data-first': main || undefined });
+  const again = button('restart', 'Restart', o.restart, !onward), out = button(event ? 'moon' : challenge ? 'trophy' : 'home', event ? 'Career' : challenge ? 'Challenges' : 'Main menu', o.menu, onward);
+  const rest = [button('replay', 'Replay', o.replay, false), button('garage', 'Garage', o.garage, false)], medal = did ? did.medal : solo ? reward.medal : 0;
   return {
     back: o.menu,
     update: () => table?.update(),
@@ -389,6 +390,6 @@ export function results(r: RaceResult, reward: Reward, o: ResultsView): Screen &
         h('div', { class: 'level' }, h('b', null, `Level ${level}`), h('i', { style: `--from:${part(xp - reward.xp)};--p:${part(xp)}` }), h('span', null, reward.levelUp ? `+${reward.xp} xp, new level` : `+${reward.xp} xp, ${Math.ceil(to - xp).toLocaleString('en-US')} to level ${level + 1}`)),
         ahead ? h('p', { class: 'ahead' }, `${CARS[ahead].name} unlocks in ${(CARS[ahead].repRequired - rep).toLocaleString('en-US')} rep`) : null,
         notes.length ? h('ul', { class: 'notes' }, notes.map((n) => h('li', null, n))) : null),
-      h('div', { class: 'actions' }, onward ? [out, again, ...rest] : [again, ...rest, out])),
+      h('div', { class: 'actions tiles' }, onward ? [out, again, ...rest] : [again, ...rest, out])),
   };
 }

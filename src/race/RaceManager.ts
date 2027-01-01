@@ -1,4 +1,4 @@
-import { clamp, loopDelta } from '../core/math';
+import { loopDelta } from '../core/math';
 import { isOpen, type Personality, type RaceConfig } from '../core/types';
 import type { TrackPath } from '../track/TrackPath';
 import type { Vehicle } from '../vehicle/Vehicle';
@@ -180,12 +180,5 @@ export class RaceManager {
     this.end = reason;
     this.wrongWay = false;
     this.events.push({ type: 'end', reason });
-  }
-
-  /** Projected seconds until the player finishes, from their average pace so far. */
-  timeToFinish(): number {
-    const p = this.player, left = this.totalDistance - p.progress;
-    const pace = clamp(this.time > 6 ? p.progress / this.time : 28, 12, 80);
-    return Math.max(0, left / pace);
   }
 }

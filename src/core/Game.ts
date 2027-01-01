@@ -148,7 +148,7 @@ export class Game implements GameApi {
   get save() { return this.store.data; }
 
   async init(): Promise<void> {
-    await Promise.all([initPhysics(), this.audio.ready, loadWheels(), loadBody(this.save.car), document.fonts.load('800 40px "Saira Extra Condensed"'), document.fonts.load('italic 900 40px "Overpass Variable"')]);
+    await Promise.all([initPhysics(), this.audio.ready, loadWheels(), loadBody(this.save.car), document.fonts.load('600 40px "Saira Variable"'), document.fonts.load('italic 900 40px "Overpass Variable"')]);
     this.garageScene = new GarageScene(this.stage);
     this.settingsChanged();
     this.camera.setMode(this.save.camera);

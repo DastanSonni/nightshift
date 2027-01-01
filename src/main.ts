@@ -1,6 +1,4 @@
-import '@fontsource/saira-extra-condensed/latin-600.css';
-import '@fontsource/saira-extra-condensed/latin-700.css';
-import '@fontsource/saira-extra-condensed/latin-800.css';
+import '@fontsource-variable/saira/wdth.css';
 import '@fontsource-variable/overpass/wght.css';
 import '@fontsource-variable/overpass/wght-italic.css';
 import './ui/style.css';

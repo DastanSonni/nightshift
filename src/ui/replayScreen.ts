@@ -1,12 +1,14 @@
-import { REPLAY_VIEW_NAMES, REPLAY_VIEWS, type ReplayCamera } from '../replay/ReplayCamera';
+import { REPLAY_VIEW_NAMES, REPLAY_VIEWS, type ReplayCamera, type ReplayView } from '../replay/ReplayCamera';
 import { SPEEDS, type ReplayPlayer } from '../replay/ReplayPlayer';
 import { h } from './dom';
+import { iconButton, relabel, type IconName } from './icons';
 import type { Screen } from './UIManager';
 
 export interface ReplayScreen extends Screen { update(dt: number): void }
 /** Seconds without input before the controls fade from the picture. */
 const IDLE = 3;
 const JUMP = 5;
+const VIEW_ICONS: Record<ReplayView, IconName> = { cinematic: 'film', chase: 'car', side: 'side', top: 'top' };
 const clock = (t: number) => `${Math.floor(t / 60)}:${String(Math.floor(t % 60)).padStart(2, '0')}`;
 
 export function replayScreen(o: {
@@ -21,10 +23,10 @@ export function replayScreen(o: {
   const nextCar = act(() => o.watch((o.watching() + 1) % o.names.length));
   const nextView = act(() => { camera.cycle(); });
 
-  const play = h('button', { class: 'go', 'data-first': true, onclick: toggle });
-  const slow = h('button', { class: 'plain', onclick: nextSpeed });
-  const car = h('button', { class: 'plain', onclick: nextCar });
-  const views = REPLAY_VIEWS.map((v) => h('button', { onclick: act(() => { camera.view = v; }) }, REPLAY_VIEW_NAMES[v]));
+  const play = iconButton('pause', 'Pause', toggle, 'main', { 'data-first': true });
+  const slow = iconButton('clock', 'Normal speed', nextSpeed);
+  const car = iconButton('flag', '', nextCar);
+  const views = REPLAY_VIEWS.map((v) => iconButton(VIEW_ICONS[v], REPLAY_VIEW_NAMES[v], act(() => { camera.view = v; })));
   const time = h('output', { class: 'replay-time' });
   const seek = h('input', {
     type: 'range', min: 0, max: player.duration, step: 0.01, 'aria-label': 'Replay position', 'data-step': '',
@@ -39,10 +41,10 @@ export function replayScreen(o: {
 
   const text = (el: HTMLElement, s: string) => { if (el.textContent !== s) el.textContent = s; };
   function sync(): void {
-    text(play, player.playing ? 'PAUSE' : 'PLAY');
-    text(slow, player.speed === 1 ? 'Normal speed' : `Slow motion ${player.speed}x`);
+    if (player.playing) relabel(play, 'pause', 'Pause'); else relabel(play, 'play', 'Play');
+    relabel(slow, 'clock', player.speed === 1 ? 'Normal speed' : `Slow motion ${player.speed}x`);
     slow.setAttribute('aria-pressed', String(player.speed !== 1));
-    text(car, `Watching ${o.names[o.watching()]}`);
+    relabel(car, 'flag', `Watching ${o.names[o.watching()]}`);
     views.forEach((b, i) => b.setAttribute('aria-pressed', String(REPLAY_VIEWS[i] === camera.view)));
     seek.value = String(player.time);
     seek.setAttribute('aria-valuetext', clock(player.time));
@@ -54,7 +56,7 @@ export function replayScreen(o: {
     h('div', { class: 'replay-bar' },
       h('div', { class: 'replay-seek' }, seek, time),
       h('div', { class: 'replay-row' }, play, slow, h('div', { class: 'replay-views', role: 'group', 'aria-label': 'Camera' }, views),
-        o.names.length > 1 ? car : null, h('button', { class: 'plain', onclick: o.exit }, 'BACK'))));
+        o.names.length > 1 ? car : null, iconButton('back', 'Back', o.exit))));
   // A tap that brings the controls back must not also press whatever was hidden under the finger.
   let swallow = false;
   const wake = (e?: Event) => {
