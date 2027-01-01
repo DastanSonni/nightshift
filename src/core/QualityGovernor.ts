@@ -3,7 +3,7 @@ import type { Quality } from './types';
 
 export const QUALITY_ORDER: Quality[] = ['low', 'medium', 'high', 'ultra'];
 
-const SLOW_FRAME = 1 / 36, FAST_FRAME = 1 / 50;
+const SLOW_FRAME = 1 / 50, FAST_FRAME = 1 / 57;
 /** Seconds to ignore after loading or a change, while shaders and buffers settle. */
 const GRACE = 3;
 const SLOW_FOR = 3, FAST_FOR = 20, JUDGE_AFTER = 2;

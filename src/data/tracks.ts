@@ -1,4 +1,5 @@
 import type { TimeId, TrackId, WeatherId } from '../core/types';
+import { ATLANTA_LINE, LAGUNA_LINE } from './lines';
 import { SPA_LINE } from './spa';
 
 /** Corner of a filleted polyline: [x, z, corner radius]. */
@@ -40,6 +41,10 @@ export interface TrackDef {
   bridges?: Range[];
   /** Level ground beside the road for pits and stands: [from, to, side, width beyond the barrier]. */
   aprons?: [number, number, -1 | 1, number][];
+  /** How far the road leans in its tightest corner, degrees. Only for flat tracks. */
+  banking?: number;
+  /** Drag strip: the race ends this many metres after the line instead of after a lap. */
+  sprint?: number;
   /** Height of the hills around a mountain road, 1 by default. */
   relief?: number;
 }
@@ -81,7 +86,7 @@ export const TRACKS: Record<TrackId, TrackDef> = {
       [40, 170, 22], [-90, 150, 26], [-130, 330, 34], [-420, 300, 60],
     ],
     halfWidth: 7.5, shoulder: 1.2, raised: [[0.68, 0.755, 5, 0.03]], tunnels: [[0.455, 0.5]],
-    openEdges: [], lampSpacing: 38, lampColor: '#ffa64d', startAt: 0.05,
+    openEdges: [], lampSpacing: 38, lampColor: '#ffb876', startAt: 0.05,
     defaultWeather: 'clear', laps: 2, medals: [82, 92, 106], driftTargets: [60000, 30000, 12000], flat: true,
   },
   spa: {
@@ -121,6 +126,58 @@ export const TRACKS: Record<TrackId, TrackDef> = {
     lampSpacing: 0, lampColor: '#ffc98a', startAt: 0.02,
     defaultWeather: 'clear', laps: 1, medals: [122, 134, 152], driftTargets: [90000, 45000, 16000], flat: false, hour: 'predawn', relief: 1.1,
   },
+  laguna: {
+    id: 'laguna', name: 'Laguna Seca', place: 'Monterey hills, California',
+    blurb: 'Golden hills at sundown. A long climb, then the Corkscrew: you turn in before you can see where the road went.',
+    spline: LAGUNA_LINE,
+    halfWidth: 6.6, shoulder: 4.6, raised: [], tunnels: [], openEdges: [],
+    lampSpacing: 56, lampColor: '#ffe7c4', startAt: 0.045,
+    defaultWeather: 'clear', laps: 2, medals: [99, 109, 124], driftTargets: [80000, 40000, 16000], flat: false,
+    circuit: true, hour: 'dusk', relief: 0.75,
+    aprons: [[0.93, 1, 1, 40], [0, 0.02, 1, 40], [0.94, 1, -1, 24], [0, 0.03, -1, 24], [0.09, 0.13, -1, 20], [0.655, 0.69, 1, 22]],
+  },
+  atlanta: {
+    id: 'atlanta', name: 'Road Atlanta', place: 'Braselton, Georgia',
+    blurb: 'Red clay and tall pines. Thread the Esses flat, brake hard at the bottom of the hill, and trust the blind crest.',
+    spline: ATLANTA_LINE,
+    halfWidth: 6.6, shoulder: 4.6, raised: [], tunnels: [], openEdges: [],
+    lampSpacing: 54, lampColor: '#eef2ff', startAt: 0.02,
+    defaultWeather: 'clear', laps: 2, medals: [89, 98, 111], driftTargets: [80000, 40000, 16000], flat: false,
+    circuit: true, hour: 'predawn', relief: 0.45,
+    aprons: [[0.92, 1, 1, 40], [0, 0.02, 1, 40], [0.94, 1, -1, 24], [0, 0.04, -1, 24], [0.1, 0.14, -1, 22], [0.74, 0.8, -1, 22]],
+  },
+  daytona: {
+    id: 'daytona', name: 'Daytona', place: 'Daytona Beach, Florida',
+    blurb: 'Two walls of tarmac and a front stretch that never quite goes straight. Hold it flat, and find a tow.',
+    corners: [[0, 330, 900], [560, 230, 185], [560, -150, 185], [-560, -150, 185], [-560, 230, 185]],
+    halfWidth: 9, shoulder: 1.2, raised: [], tunnels: [], openEdges: [], banking: 24,
+    lampSpacing: 44, lampColor: '#eaf1ff', startAt: 0.02,
+    defaultWeather: 'clear', laps: 3, medals: [53, 58, 66], driftTargets: [50000, 25000, 10000], flat: true,
+  },
+  longbeach: {
+    id: 'longbeach', name: 'Long Beach', place: 'Shoreline Drive, California',
+    blurb: 'Palm trees, concrete and the harbour. A flat-out curve along the water, and a hairpin nobody leaves quickly.',
+    corners: [[600, 0, 28], [150, 30, 700], [-300, 0, 24], [-300, 110, 20], [-420, 110, 22], [-420, -140, 34], [300, -140, 26], [300, -70, 20], [600, -70, 28]],
+    halfWidth: 7, shoulder: 1.1, raised: [], tunnels: [], openEdges: [],
+    lampSpacing: 36, lampColor: '#ffe3bd', startAt: 0.06,
+    defaultWeather: 'clear', laps: 2, medals: [76, 84, 96], driftTargets: [70000, 35000, 14000], flat: true, hour: 'dusk',
+  },
+  arena: {
+    id: 'arena', name: 'Drift Arena', place: 'Bayside stadium',
+    blurb: 'Eight linked sweepers under full floodlights with a crowd on every side. Nothing here was built for going straight.',
+    corners: [[-200, 110, 45], [-200, -110, 45], [-85, -110, 42], [-85, 25, 42], [35, 25, 42], [35, -110, 42], [200, -110, 48], [200, 110, 48]],
+    halfWidth: 9, shoulder: 1.6, raised: [], tunnels: [], openEdges: [],
+    lampSpacing: 34, lampColor: '#f0f4ff', startAt: 0.965,
+    defaultWeather: 'clear', laps: 2, medals: [51, 56, 64], driftTargets: [90000, 45000, 18000], flat: true,
+  },
+  strip: {
+    id: 'strip', name: 'Drag Strip', place: 'Airfield quarter mile',
+    blurb: 'Two lanes, one set of lights, 402 metres. Warm the tyres, hold the revs in the green, and do not blink.',
+    corners: [[0, 700, 60], [0, -700, 60], [130, -700, 60], [130, 700, 60]],
+    halfWidth: 7.6, shoulder: 1.2, raised: [], tunnels: [], openEdges: [], sprint: 402.336,
+    lampSpacing: 42, lampColor: '#f2f5ff', startAt: 0.13,
+    defaultWeather: 'clear', laps: 1, medals: [11, 12.5, 14.5], driftTargets: [60000, 30000, 12000], flat: true,
+  },
   pad: {
     id: 'pad', name: 'Drift pad', place: 'Test ground',
     blurb: 'A square kilometre of flat tarmac with nothing to hit.',
@@ -131,4 +188,4 @@ export const TRACKS: Record<TrackId, TrackDef> = {
 };
 
 /** Tracks offered for racing. The drift pad is reached through its own mode. */
-export const TRACK_ORDER: TrackId[] = ['tokyo', 'shuto', 'spa', 'touge', 'momiji', 'industrial'];
+export const TRACK_ORDER: TrackId[] = ['tokyo', 'shuto', 'longbeach', 'spa', 'laguna', 'atlanta', 'daytona', 'touge', 'momiji', 'industrial', 'arena', 'strip'];

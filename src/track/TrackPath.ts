@@ -56,6 +56,8 @@ export class TrackPath {
   readonly slope: Float32Array;
   /** Signed curvature, positive turns right. */
   readonly curvature: Float32Array;
+  /** Rise per metre towards the right edge: how far the road is banked. */
+  readonly bank: Float32Array;
   readonly raceLine: Float32Array;
   readonly lineCurvature: Float32Array;
   readonly halfWidth: number;
@@ -71,7 +73,7 @@ export class TrackPath {
     const n = (this.count = Math.round(total / 3));
     const f = () => new Float32Array(n);
     this.px = f(); this.py = f(); this.pz = f(); this.tx = f(); this.tz = f();
-    this.slope = f(); this.curvature = f(); this.raceLine = f(); this.lineCurvature = f();
+    this.slope = f(); this.curvature = f(); this.bank = f(); this.raceLine = f(); this.lineCurvature = f();
     const v = new Vector3();
     for (let i = 0; i < n; i++) {
       curve.getPointAt(wrap(i / n + def.startAt, 1), v);
@@ -93,7 +95,25 @@ export class TrackPath {
       this.curvature[i] = (this.tx[a] * this.tz[b] - this.tz[a] * this.tx[b]) / (2 * this.step);
     }
     this.smooth(this.curvature, 2);
+    if (def.banking) this.tilt(def.banking);
     this.buildRaceLine();
+  }
+
+  /** Height of the road surface at a sample, `lat` metres right of the centre line. */
+  heightAt(i: number, lat: number): number { return this.py[i] + this.bank[i] * lat; }
+
+  /** Lean the road into its corners, steepest where it turns hardest. The inner edge stays on the ground. */
+  private tilt(degrees: number): void {
+    const n = this.count, reach = 14;
+    let most = 0;
+    for (let i = 0; i < n; i++) most = Math.max(most, Math.abs(this.curvature[i]));
+    for (let i = 0; i < n; i++) this.bank[i] = -Math.sign(this.curvature[i]) * Math.tan((degrees * Math.PI) / 180) * Math.sqrt(Math.abs(this.curvature[i]) / most);
+    // The lean comes in over some eighty metres, or the road would have a step in it.
+    for (let pass = 0; pass < 3; pass++) {
+      const src = this.bank.slice();
+      for (let i = 0; i < n; i++) { let sum = 0; for (let k = -reach; k <= reach; k++) sum += src[wrap(i + k, n)]; this.bank[i] = sum / (reach * 2 + 1); }
+    }
+    for (let i = 0; i < n; i++) this.py[i] += Math.abs(this.bank[i]) * (this.wall + 0.7);
   }
 
   private raisedHeight(t: number): number {
@@ -147,7 +167,7 @@ export class TrackPath {
     const i = Math.floor(f) % this.count, j = (i + 1) % this.count, t = f - Math.floor(f);
     const tx = lerp(this.tx[i], this.tx[j], t), tz = lerp(this.tz[i], this.tz[j], t);
     out.x = lerp(this.px[i], this.px[j], t) - tz * lat;
-    out.y = lerp(this.py[i], this.py[j], t);
+    out.y = lerp(this.heightAt(i, lat), this.heightAt(j, lat), t);
     out.z = lerp(this.pz[i], this.pz[j], t) + tx * lat;
   }
 
@@ -188,7 +208,7 @@ export class TrackPath {
     out.index = bi;
     out.s = wrap(bi * this.step + clamp(along, -this.step, this.step), this.length);
     out.lat = -(x - cx) * tz + (z - cz) * tx;
-    out.y = lerp(this.py[bi], this.py[j], t);
+    out.y = lerp(this.heightAt(bi, out.lat), this.heightAt(j, out.lat), t);
     return out;
   }
 }

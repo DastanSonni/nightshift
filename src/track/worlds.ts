@@ -4,6 +4,7 @@ import {
 } from 'three';
 import type { Material, Texture } from 'three';
 import { clamp, lerp, rng, smoothstep, TAU } from '../core/math';
+import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import { merge, place } from '../vehicle/geometry';
 
 import { noiseTexture } from './materials';
@@ -12,7 +13,7 @@ import type { Terrain } from './Terrain';
 import { instances, sweep, type InstanceSpec, type TrackBuilder } from './TrackBuilder';
 import type { TrackPath } from './TrackPath';
 
-function painted(w: number, h: number, draw: (g: CanvasRenderingContext2D) => void): CanvasTexture {
+export function painted(w: number, h: number, draw: (g: CanvasRenderingContext2D) => void): CanvasTexture {
   const c = document.createElement('canvas');
   c.width = w; c.height = h;
   draw(c.getContext('2d')!);
@@ -21,10 +22,10 @@ function painted(w: number, h: number, draw: (g: CanvasRenderingContext2D) => vo
   t.anisotropy = 4;
   return t;
 }
-const FONT = '"Overpass Variable", Arial, sans-serif', KANJI = '"Yu Gothic", "Hiragino Sans", "Noto Sans JP", sans-serif';
+export const FONT = '"Overpass Variable", Arial, sans-serif', KANJI = '"Yu Gothic", "Hiragino Sans", "Noto Sans JP", sans-serif';
 
 /** A group standing on the road: x to the right, −z ahead, y up from the tarmac. */
-function standing(path: TrackPath, s: number, parent: Group): Group {
+export function standing(path: TrackPath, s: number, parent: Group): Group {
   const g = new Group(), p = { x: 0, y: 0, z: 0 };
   path.pointAt(s, 0, p);
   g.position.set(p.x, p.y, p.z);
@@ -32,19 +33,19 @@ function standing(path: TrackPath, s: number, parent: Group): Group {
   parent.add(g);
   return g;
 }
-const box = (w: number, h: number, d: number, x: number, y: number, z: number, rx = 0, ry = 0, rz = 0) => place(new BoxGeometry(w, h, d), x, y, z, rx, ry, rz);
-const matte = (color: number, roughness = 0.85, metalness = 0) => new MeshStandardMaterial({ color, roughness, metalness });
-const lit = (map: Texture, power: number, side: typeof DoubleSide | undefined = undefined) => new MeshBasicMaterial({ map, color: new Color(power, power, power), ...(side ? { side } : {}) });
+export const box = (w: number, h: number, d: number, x: number, y: number, z: number, rx = 0, ry = 0, rz = 0) => place(new BoxGeometry(w, h, d), x, y, z, rx, ry, rz);
+export const matte = (color: number, roughness = 0.85, metalness = 0) => new MeshStandardMaterial({ color, roughness, metalness });
+export const lit = (map: Texture, power: number, side: typeof DoubleSide | undefined = undefined) => new MeshBasicMaterial({ map, color: new Color(power, power, power), ...(side ? { side } : {}) });
 
 // --- Spa-Francorchamps ------------------------------------------------------------------------------
 
 /** Red and white kerbs with the green band behind them, wherever the road bends. */
-function kerbs(path: TrackPath, group: Group): void {
+export function kerbs(path: TrackPath, group: Group): void {
   const n = path.count, h = path.halfWidth, pos: number[] = [], col: number[] = [], red = new Color(0xb3141a), white = new Color(0xd8d8d2), green = new Color(0x14663a), nor: number[] = [];
   const bends = Array.from({ length: n }, (_, i) => { let k = 0; for (let j = -5; j <= 5; j++) k = Math.max(k, Math.abs(path.curvature[(i + j + n) % n])); return k > 0.0052; });
   const at = (i: number, t: number, lat: number, y: number): number[] => {
     const a = i % n, b = (i + 1) % n, tx = lerp(path.tx[a], path.tx[b], t), tz = lerp(path.tz[a], path.tz[b], t);
-    return [lerp(path.px[a], path.px[b], t) - tz * lat, lerp(path.py[a], path.py[b], t) + y, lerp(path.pz[a], path.pz[b], t) + tx * lat];
+    return [lerp(path.px[a], path.px[b], t) - tz * lat, lerp(path.heightAt(a, lat), path.heightAt(b, lat), t) + y, lerp(path.pz[a], path.pz[b], t) + tx * lat];
   };
   for (let i = 0; i < n; i++) {
     if (!bends[i]) continue;
@@ -88,7 +89,7 @@ const sponsorAtlas = () => painted(1024, 1024, (g) => {
 });
 
 /** Boards on the barrier: [from, to] in metres and which side. */
-function banners(path: TrackPath, group: Group, runs: [number, number, -1 | 1][], random: () => number): void {
+export function banners(path: TrackPath, group: Group, runs: [number, number, -1 | 1][], random: () => number): void {
   const specs: InstanceSpec[] = [], rows: number[] = [], p = { x: 0, y: 0, z: 0 };
   for (const [a, b, side] of runs) for (let s = a; s < b; s += 6.6) {
     path.pointAt(s, side * (path.wall + 0.32), p);
@@ -100,12 +101,15 @@ function banners(path: TrackPath, group: Group, runs: [number, number, -1 | 1][]
   m.onBeforeCompile = (s) => {
     s.vertexShader = s.vertexShader.replace('#include <common>', '#include <common>\nattribute float row;')
       .replace('#include <uv_vertex>', '#include <uv_vertex>\nvMapUv = vEmissiveMapUv = vec2(uv.x, (7. - row + uv.y) / 8.);');
+    // The back of a board is bare plywood, not the sponsor in mirror writing.
+    s.fragmentShader = s.fragmentShader.replace('#include <map_fragment>', '#include <map_fragment>\nif (!gl_FrontFacing) diffuseColor.rgb = vec3(.05, .047, .042);')
+      .replace('#include <emissivemap_fragment>', '#include <emissivemap_fragment>\nif (!gl_FrontFacing) totalEmissiveRadiance = vec3(0.);');
   };
   group.add(instances(new PlaneGeometry(6.4, 0.8), m, specs, { attribute: { name: 'row', size: 1, values: (i) => [rows[i]] } }));
 }
 
 /** A roofed stand full of people: 30 m long, front row at x = 0, rising away from the road. */
-function grandstands(path: TrackPath, group: Group, spots: [number, -1 | 1][], random: () => number): void {
+export function grandstands(path: TrackPath, group: Group, spots: [number, -1 | 1][], random: () => number): void {
   const frame: BufferGeometry[] = [], rows = 12, crowd: BufferGeometry[] = [];
   for (let r = 0; r < rows; r++) frame.push(box(0.85, 0.5 + r * 0.46, 30, 0.42 + r * 0.85, 1.4 + (r * 0.46) / 2 - 0.25, 0));
   frame.push(box(12, 9, 30.4, 6, -4, 0), box(0.35, 11, 30.4, rows * 0.85 + 0.2, 5.5, 0), box(0.1, 1, 30, -0.1, 2.1, 0));
@@ -134,12 +138,12 @@ function grandstands(path: TrackPath, group: Group, spots: [number, -1 | 1][], r
     path.pointAt(s, side * (path.wall + 5), p);
     list.push({ x: p.x, y: p.y, z: p.z, yaw: path.headingAt(s) + (side < 0 ? Math.PI : 0) });
   }
-  group.add(instances(merge(frame), matte(0x7c828c, 0.7, 0.2), list, { shadow: true }), instances(merge(crowd), fans, list));
+  group.add(instances(merge(frame), matte(0x7c828c, 0.7, 0.2), list, { shadow: true }), instances(mergeGeometries(crowd)!, fans, list));
   group.add(instances(merge([-10, 0, 10].map((z) => box(0.5, 0.08, 5, 3, 10.55, z))), glow(0xfff0d8, 3.4), list));
 }
 
 /** Pit wall, lane and garages beside the start line. Local frame of the line: the lane is on the right. */
-function pits(path: TrackPath, group: Group): (time: number) => void {
+export function pits(path: TrackPath, group: Group): (time: number) => void {
   const g = standing(path, 0, group), w = path.wall, z0 = -34, z1 = 168, mid = (z0 + z1) / 2, long = z1 - z0;
   g.rotation.y = path.headingAt(path.length - 60);
   // The lane slopes with the straight.
@@ -184,7 +188,7 @@ function pits(path: TrackPath, group: Group): (time: number) => void {
 }
 
 /** A leaderboard the size of a house. */
-function scoreboard(path: TrackPath, group: Group, s: number, side: -1 | 1, off: number, title: string): void {
+export function scoreboard(path: TrackPath, group: Group, s: number, side: -1 | 1, off: number, title: string): void {
   const g = standing(path, s, group), x = side * (path.wall + off);
   const names = ['RIN', 'GORO', 'MAKO', 'DIETER', 'LUCA', 'SEO-YUN'];
   const board = painted(1024, 640, (c) => {
@@ -210,15 +214,64 @@ function scoreboard(path: TrackPath, group: Group, s: number, side: -1 | 1, off:
 }
 
 /** Footbridge across the road with a banner on both faces. */
-function footbridge(path: TrackPath, group: Group, s: number, sponsor: number): void {
+export function footbridge(path: TrackPath, group: Group, s: number, sponsor: number): void {
   const g = standing(path, s, group), w = path.wall + 1.8, [text, back, ink] = SPONSORS[sponsor];
   g.add(new Mesh(merge([box(w * 2 + 3, 0.5, 3, 0, 7.2, 0), ...[-1, 1].flatMap((e) => [box(1.2, 11, 2.6, e * (w + 0.6), 1.8, 0), box(w * 2 + 3, 0.1, 0.1, 0, 10, e * 1.4)])]), matte(0x3a4048, 0.6, 0.4)));
   const face = painted(1024, 96, (c) => { c.fillStyle = back; c.fillRect(0, 0, 1024, 96); c.fillStyle = ink; c.font = `italic 900 76px ${FONT}`; c.textAlign = 'center'; c.textBaseline = 'middle'; for (const x of [200, 512, 824]) c.fillText(text, x, 53, 290); });
   for (const e of [-1, 1]) { const m = new Mesh(new PlaneGeometry(w * 2 + 2.6, 2.4), lit(face, 1.05)); m.position.set(0, 8.6, e * 1.52); m.rotation.y = e < 0 ? Math.PI : 0; g.add(m); }
 }
 
+/** Corner names on boards at the entry: [fraction of the lap, name]. */
+export function cornerBoards(path: TrackPath, group: Group, corners: [number, string][]): void {
+  for (const [f, name] of corners) {
+    const g = standing(path, f * path.length, group), x = path.wall + 1.7;
+    const sign = new Mesh(new PlaneGeometry(4.6, 0.95), lit(painted(512, 106, (c) => { c.fillStyle = '#f3efe2'; c.fillRect(0, 0, 512, 106); c.fillStyle = '#b3141a'; c.fillRect(0, 0, 14, 106); c.fillStyle = '#14161c'; c.font = `800 70px ${FONT}`; c.textBaseline = 'middle'; c.textAlign = 'center'; c.fillText(name, 262, 58, 470); }), 0.8));
+    sign.position.set(x + 1.6, 2.6, 0); sign.rotation.y = -0.25;
+    g.add(sign, new Mesh(merge([box(0.1, 3.2, 0.1, x - 0.1, 1.2, -0.45), box(0.1, 3.2, 0.1, x + 3.3, 1.2, 0.4)]), matte(0x30343c)));
+  }
+}
+
+/** Tyre walls in front of the barrier on the outside of the slower corners. */
+export function tyreWalls(path: TrackPath, group: Group): void {
+  const tyres: InstanceSpec[] = [], white = new Color(0xc9c9c2), red = new Color(0xa3161b), black = new Color(0x15161a), p = { x: 0, y: 0, z: 0 };
+  for (let s = 0; s < path.length; s += 0.72) {
+    const k = path.curvature[path.indexAt(s)];
+    if (Math.abs(k) < 0.02) continue;
+    path.pointAt(s, (k > 0 ? -1 : 1) * (path.wall + 0.25), p);
+    tyres.push({ x: p.x, y: p.y, z: p.z, color: [white, black, red, black][Math.floor(s / 0.72 / 4) % 4] });
+  }
+  group.add(instances(merge([0.15, 0.45, 0.75, 1.05].map((y) => place(new TorusGeometry(0.25, 0.12, 6, 12), 0, y, 0, Math.PI / 2))), new MeshStandardMaterial({ color: 0xffffff, roughness: 0.9 }), tyres));
+}
+
+/** Posts and cables above the barrier: [from, to] in metres and which side. */
+export function catchFence(path: TrackPath, group: Group, runs: [number, number, -1 | 1][]): void {
+  const posts: InstanceSpec[] = [], wire: number[] = [], p = { x: 0, y: 0, z: 0 }, q = { x: 0, y: 0, z: 0 };
+  for (const [a, e, side] of runs) for (let s = a; s < e; s += 4) {
+    path.pointAt(s, side * (path.wall + 0.55), p); path.pointAt(s + 4, side * (path.wall + 0.55), q);
+    posts.push({ x: p.x, y: p.y, z: p.z });
+    for (let h = 1.8; h < 4; h += 0.3) wire.push(p.x, p.y + h, p.z, q.x, q.y + h, q.z);
+  }
+  group.add(instances(new CylinderGeometry(0.05, 0.05, 4, 6).translate(0, 2, 0), matte(0x7b828c, 0.5, 0.6), posts));
+  const lines = new BufferGeometry();
+  lines.setAttribute('position', new Float32BufferAttribute(wire, 3));
+  group.add(new LineSegments(lines, new LineBasicMaterial({ color: 0x8b919b, transparent: true, opacity: 0.35 })));
+}
+
+/** Stadium masts along the lap, on alternate sides unless one is given. */
+export function floodMasts(path: TrackPath, group: Group, count: number, ground: (x: number, z: number) => number, only?: -1 | 1): void {
+  const masts: InstanceSpec[] = [], p = { x: 0, y: 0, z: 0 };
+  for (let k = 0; k < count; k++) {
+    const s = ((k + 0.3) / count) * path.length, side = only ?? (k % 2 ? 1 : -1);
+    path.pointAt(s, side * (path.wall + 7), p);
+    if (nearest(path, p.x, p.z).d < path.wall + 5) continue;
+    masts.push({ x: p.x, y: Math.min(p.y, ground(p.x, p.z)) - 0.5, z: p.z, yaw: path.headingAt(s) + (side > 0 ? Math.PI : 0) });
+  }
+  group.add(instances(merge([new CylinderGeometry(0.18, 0.4, 24, 10).translate(0, 12, 0), box(0.4, 2.6, 5, 0, 24.5, 0)]), matte(0x565d68, 0.5, 0.6), masts));
+  group.add(instances(merge([-1.8, -0.6, 0.6, 1.8].flatMap((z) => [-0.7, 0.5].map((y) => box(0.12, 0.8, 0.9, 0.28, 24.5 + y, z)))), glow(0xeaf2ff, 5), masts));
+}
+
 export function spa(b: TrackBuilder, terrain: Terrain, density: number): Scenery {
-  const { path } = b, group = new Group(), random = rng(1925), L = path.length, p = { x: 0, y: 0, z: 0 };
+  const { path } = b, group = new Group(), random = rng(1925), L = path.length;
   b.road(); b.barriers('rail'); b.streetLamps('yard'); b.startGantry();
   kerbs(path, group);
   const aprons = path.def.aprons!;
@@ -243,45 +296,10 @@ export function spa(b: TrackBuilder, terrain: Terrain, density: number): Scenery
 
   // Corner names on boards at the entry, as marshals call them.
   const corners: [number, string][] = [[0.018, 'La Source'], [0.112, 'Eau Rouge'], [0.14, 'Raidillon'], [0.2, 'Kemmel'], [0.312, 'Les Combes'], [0.4, 'Bruxelles'], [0.505, 'Pouhon'], [0.8, 'Blanchimont'], [0.925, 'Bus Stop']];
-  for (const [f, name] of corners) {
-    const g = standing(path, f * L, group), x = path.wall + 1.7;
-    const sign = new Mesh(new PlaneGeometry(4.6, 0.95), lit(painted(512, 106, (c) => { c.fillStyle = '#f3efe2'; c.fillRect(0, 0, 512, 106); c.fillStyle = '#b3141a'; c.fillRect(0, 0, 14, 106); c.fillStyle = '#14161c'; c.font = `800 70px ${FONT}`; c.textBaseline = 'middle'; c.textAlign = 'center'; c.fillText(name, 262, 58, 470); }), 0.8));
-    sign.position.set(x + 1.6, 2.6, 0); sign.rotation.y = -0.25;
-    g.add(sign, new Mesh(merge([box(0.1, 3.2, 0.1, x - 0.1, 1.2, -0.45), box(0.1, 3.2, 0.1, x + 3.3, 1.2, 0.4)]), matte(0x30343c)));
-  }
-
-  // Tyre walls in front of the rail on the outside of the slower corners.
-  const tyres: InstanceSpec[] = [], white = new Color(0xc9c9c2), red = new Color(0xa3161b), black = new Color(0x15161a);
-  for (let s = 0; s < L; s += 0.72) {
-    const k = path.curvature[path.indexAt(s)];
-    if (Math.abs(k) < 0.02) continue;
-    path.pointAt(s, (k > 0 ? -1 : 1) * (path.wall + 0.25), p);
-    tyres.push({ x: p.x, y: p.y, z: p.z, color: [white, black, red, black][Math.floor(s / 0.72 / 4) % 4] });
-  }
-  group.add(instances(merge([0.15, 0.45, 0.75, 1.05].map((y) => place(new TorusGeometry(0.25, 0.12, 6, 12), 0, y, 0, Math.PI / 2))), new MeshStandardMaterial({ color: 0xffffff, roughness: 0.9 }), tyres));
-
-  // Catch-fence posts and cables above the rail on the fast parts.
-  const posts: InstanceSpec[] = [], wire: number[] = [], q = { x: 0, y: 0, z: 0 };
-  for (const [a, e, side] of [[-200, 110, -1], [0.1 * L, 0.18 * L, -1], [0.1 * L, 0.18 * L, 1], [0.92 * L, 0.955 * L, -1]] as [number, number, -1 | 1][]) for (let s = a; s < e; s += 4) {
-    path.pointAt(s, side * (path.wall + 0.55), p); path.pointAt(s + 4, side * (path.wall + 0.55), q);
-    posts.push({ x: p.x, y: p.y, z: p.z });
-    for (let h = 1.8; h < 4; h += 0.3) wire.push(p.x, p.y + h, p.z, q.x, q.y + h, q.z);
-  }
-  group.add(instances(new CylinderGeometry(0.05, 0.05, 4, 6).translate(0, 2, 0), matte(0x7b828c, 0.5, 0.6), posts));
-  const lines = new BufferGeometry();
-  lines.setAttribute('position', new Float32BufferAttribute(wire, 3));
-  group.add(new LineSegments(lines, new LineBasicMaterial({ color: 0x8b919b, transparent: true, opacity: 0.35 })));
-
-  // Stadium masts light the forest edge.
-  const masts: InstanceSpec[] = [];
-  for (let k = 0; k < 26; k++) {
-    const s = ((k + 0.3) / 26) * L, side = k % 2 ? 1 : -1;
-    path.pointAt(s, side * (path.wall + 7), p);
-    if (nearest(path, p.x, p.z).d < path.wall + 5) continue;
-    masts.push({ x: p.x, y: Math.min(p.y, terrain.heightAt(p.x, p.z)) - 0.5, z: p.z, yaw: path.headingAt(s) + (side > 0 ? Math.PI : 0) });
-  }
-  group.add(instances(merge([new CylinderGeometry(0.18, 0.4, 24, 10).translate(0, 12, 0), box(0.4, 2.6, 5, 0, 24.5, 0)]), matte(0x565d68, 0.5, 0.6), masts));
-  group.add(instances(merge([-1.8, -0.6, 0.6, 1.8].flatMap((z) => [-0.7, 0.5].map((y) => box(0.12, 0.8, 0.9, 0.28, 24.5 + y, z)))), glow(0xeaf2ff, 5), masts));
+  cornerBoards(path, group, corners);
+  tyreWalls(path, group);
+  catchFence(path, group, [[-200, 110, -1], [0.1 * L, 0.18 * L, -1], [0.1 * L, 0.18 * L, 1], [0.92 * L, 0.955 * L, -1]]);
+  floodMasts(path, group, 26, (x, z) => terrain.heightAt(x, z));
   ranges(group, [[1080, 150, 0x1a1c30, 3], [1330, 215, 0x2a2740, 11]], 190, 620);
   return { group, solids: [], update: () => undefined };
 }
@@ -289,7 +307,7 @@ export function spa(b: TrackBuilder, terrain: Terrain, density: number): Scenery
 // --- Tokyo Night Circuit ----------------------------------------------------------------------------
 
 /** Black water that stretches the city lights towards the viewer. */
-function water(time: { value: number }): ShaderMaterial {
+export function water(time: { value: number }): ShaderMaterial {
   return new ShaderMaterial({
     fog: false, uniforms: { tNoise: { value: noiseTexture() }, uTime: time },
     vertexShader: 'varying vec3 vW; void main(){ vec4 w = modelMatrix * vec4(position, 1.); vW = w.xyz; gl_Position = projectionMatrix * viewMatrix * w; }',
@@ -451,7 +469,7 @@ export function momiji(b: TrackBuilder, terrain: Terrain, density: number): Scen
   const { path } = b, group = new Group(), random = rng(1101), L = path.length, p = { x: 0, y: 0, z: 0 };
   b.road(); b.barriers('rail'); b.startGantry();
   hills(b, terrain, density, group, random, {
-    grass: ['vec3(.05, .036, .018)', 'vec3(.15, .07, .026)'], trees: 9000, rocks: 1000, gap: 4.6, pines: 0.2,
+    grass: ['vec3(.05, .036, .018)', 'vec3(.15, .07, .026)'], trees: 14000, rocks: 1000, gap: 4.6, pines: 0.2,
     // Maples from gold to deep red, with a few cedars between them.
     leaf: (r, pine) => { const k = r(); return pine ? new Color().setHSL(0.36, 0.3, 0.07 + r() * 0.05) : new Color().setHSL(k < 0.2 ? 0.11 : k < 0.55 ? 0.055 : 0.005 + r() * 0.02, 0.78, 0.15 + r() * 0.13); },
   });

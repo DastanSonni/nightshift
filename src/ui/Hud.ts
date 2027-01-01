@@ -58,7 +58,7 @@ export class Hud {
     const { mode } = config, race = !isOpen(mode);
     const left = h('div', { class: 'hud-left' });
     if (mode === 'circuit' || mode === 'touge') left.append(h('div', { class: 'place' }, t('position', 'big'), t('field', 'of')));
-    if (mode === 'circuit' || mode === 'timeattack') left.append(h('div', { class: 'laps' }, h('span', { class: 'label' }, 'Lap'), t('lap', 'value')));
+    if ((mode === 'circuit' || mode === 'timeattack') && !sim.race.sprint) left.append(h('div', { class: 'laps' }, h('span', { class: 'label' }, 'Lap'), t('lap', 'value')));
     if (mode === 'touge') left.append(h('div', { class: 'gap' }, h('div', { class: 'gap-bar' }, (this.gapMark = h('i', null))), t('gap', 'value')));
 
     if (challenge) left.append(h('div', { class: 'objective' }, h('span', { class: 'label' }, challenge.challenge.title), t('objective', 'value'), t('target', 'label')));
@@ -66,7 +66,7 @@ export class Hud {
     const right = h('div', { class: 'hud-right' });
     if (mode === 'drift' || mode === 'timeattack') right.append(h('div', { class: 'clock' }, t('clock', 'big')));
     if (race) right.append(row('Time', 'time'));
-    if (race && mode !== 'drift') right.append((this.bestRow = row('Best lap', 'best')));
+    if (race && mode !== 'drift' && !sim.race.sprint) right.append((this.bestRow = row('Best lap', 'best')));
     if (ghost) right.append((this.ghostRow = row('Ghost', 'ghost')));
     if (race && mode !== 'drift') right.append(row('To finish', 'eta'));
     if (mode === 'drift') right.append(row('Score', 'total'));

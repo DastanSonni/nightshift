@@ -8,6 +8,7 @@ import { WeatherSystem } from '../fx/WeatherSystem';
 import type { SolidBox } from '../vehicle/PhysicsWorld';
 import { industrial, tokyo, touge, type Scenery } from './scenery';
 import { pad } from './pad';
+import { arena, atlanta, daytona, laguna, longbeach, strip } from './circuits';
 import { momiji, shuto, spa } from './worlds';
 import { Terrain } from './Terrain';
 import { TrackBuilder } from './TrackBuilder';
@@ -21,6 +22,12 @@ const WORLDS: Record<TrackId, { light: EnvironmentId; build(b: TrackBuilder, ter
   spa: { light: 'dusk', build: (b, t, d) => spa(b, t!, d) },
   shuto: { light: 'city', build: (b, _, d) => shuto(b, d) },
   pad: { light: 'industrial', build: (b) => pad(b) },
+  laguna: { light: 'dusk', build: (b, t, d) => laguna(b, t!, d) },
+  atlanta: { light: 'dusk', build: (b, t, d) => atlanta(b, t!, d) },
+  daytona: { light: 'dusk', build: (b, _, d) => daytona(b, d) },
+  longbeach: { light: 'dusk', build: (b, _, d) => longbeach(b, d) },
+  arena: { light: 'city', build: (b) => arena(b) },
+  strip: { light: 'industrial', build: (b) => strip(b) },
   momiji: { light: 'mountain', build: (b, t, d) => momiji(b, t!, d) },
 };
 
@@ -67,6 +74,9 @@ export class LoadedTrack {
     this.path.pointAt(playerS, 0, this.here);
     for (const { mesh, range } of this.props) { const { center: c, radius } = mesh.boundingSphere!; mesh.visible = Math.hypot(c.x - this.here.x, c.z - this.here.z) - radius < range; }
   }
+
+  /** Pass the countdown to start lights that stand beside the road. */
+  signal(left: number): void { this.scenery.signal?.(left); }
 
   private listProp(mesh: InstancedMesh): void {
     if (!mesh.geometry.boundingSphere) mesh.geometry.computeBoundingSphere();

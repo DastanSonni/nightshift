@@ -304,7 +304,7 @@ export class Game implements GameApi {
     world.scene.add(...models.map((m) => m.root));
     const effects = new VehicleEffects(world.scene, this.stage.profile, config.weather === 'rain', TRACKS[config.track].lampColor);
     this.stage.setScene(world.scene);
-    const ghost = GHOST_MODES.includes(config.mode) ? this.summonGhost(sim, world) : null;
+    const ghost = GHOST_MODES.includes(config.mode) && !sim.race.sprint ? this.summonGhost(sim, world) : null;
     const goal = CHALLENGES.find((c) => c.id === config.challenge), challenge = goal ? new ChallengeTracker(sim, goal) : null;
     const hud = new Hud(config, sim, this.input, () => this.pause(), ghost?.run, challenge);
     hud.units = s.units;
@@ -612,10 +612,11 @@ export class Game implements GameApi {
   private handleEvents(s: Session): void {
     const { race, player } = s.sim, { hud } = s;
     for (const e of race.events) {
+      if (e.type === 'count' || e.type === 'go') this.track?.world.signal(e.type === 'go' ? 0 : e.value);
       if (e.type === 'count') { hud.message(String(e.value)); this.audio.count(false); }
       else if (e.type === 'go') { hud.message('GO!', 'go-text'); this.audio.count(true); if (this.state === 'countdown') this.state = 'racing'; }
       else if (e.type === 'checkpoint') { this.audio.checkpoint(); if (e.bonus) hud.notify(`+${e.bonus.toFixed(0)} seconds`, 'good'); }
-      else if (e.type === 'lap' && !isOpen(s.config.mode)) hud.notify(`Lap ${e.lap}: ${Math.floor(e.time / 60)}:${(e.time % 60).toFixed(2).padStart(5, '0')}${e.best && e.lap > 1 ? ', best' : ''}`, e.best ? 'good' : 'plain');
+      else if (e.type === 'lap' && !isOpen(s.config.mode)) hud.notify(`${s.sim.race.sprint ? '402 m' : `Lap ${e.lap}`}: ${Math.floor(e.time / 60)}:${(e.time % 60).toFixed(2).padStart(5, '0')}${e.best && e.lap > 1 ? ', best' : ''}`, e.best ? 'good' : 'plain');
       else if (e.type === 'reset') { this.camera.snap(s.sim.path.headingAt(player.road.s)); hud.notify('Back on the road'); }
       else if (e.type === 'end') { this.input.driving = false; if (e.reason === 'finish') hud.message('FINISH', 'go-text'); }
     }
@@ -673,6 +674,7 @@ export class Game implements GameApi {
     this.v.copy(models[focus].root.position).setY(onRoad ? player.road.y : 0);
     this.stage.setMirrorPlane(this.v, onRoad ? this.n.set(-world.path.tx[i] * slope, 1, -world.path.tz[i] * slope).normalize() : this.n.set(0, 1, 0));
     this.stage.useMirror = true;
+    this.stage.wet = world.weather.live.uWet.value;
     world.weather.update(dt, models[focus].root.position, physics.forward, this.v, this.n, cam.position, physics.velocity, sheltered);
 
     this.hitFx = damp(this.hitFx, 0, 6, dt);

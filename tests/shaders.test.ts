@@ -1,9 +1,10 @@
-import { ShaderChunk, ShaderLib } from 'three';
+import { ShaderChunk, ShaderLib, Texture } from 'three';
 import { describe, expect, it } from 'vitest';
 import { CARS } from '../src/data/cars';
 import { TRACKS } from '../src/data/tracks';
 import { WetReflection } from '../src/fx/WetReflection';
 import { buildingMaterial, roadMaterial, tunnelMaterial, vendingMaterial } from '../src/track/materials';
+import { foliageMaterial } from '../src/track/foliage';
 import '../src/vehicle/VehicleModel';
 
 /** Effects are patched into three's own shaders by text. An update of three that renames a line would drop them without an error. */
@@ -16,7 +17,7 @@ describe('shader patches', () => {
     const live = { uWet: { value: 0 }, uTime: { value: 0 } }, mirror = new WetReflection();
     const all = [
       ...Object.values(TRACKS).flatMap((t) => (['track', 'grid', 'yard'] as const).map((k) => roadMaterial(t, 1000, mirror, live, k))),
-      buildingMaterial('city'), buildingMaterial('shed'), tunnelMaterial(0x888888, 5), vendingMaterial(),
+      buildingMaterial('city'), buildingMaterial('shed'), tunnelMaterial(0x888888, 5), vendingMaterial(), foliageMaterial(new Texture(), { value: 0 }),
     ];
     for (const m of all) {
       const lib = ShaderLib[m.type === 'MeshBasicMaterial' ? 'basic' : 'physical'], missing: string[] = [];

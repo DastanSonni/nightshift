@@ -17,12 +17,18 @@ interface Mood { zenith: string; horizon: string; fog: string; density: number; 
   hourPull?: number }
 const MOODS: Record<TrackId, Mood> = {
   tokyo: { zenith: '#050a1f', horizon: '#3a2347', fog: '#1a1530', density: 0.0021, moon: '#8fa6e0', moonPower: 0.35, hemi: ['#5a659a', '#2b2030', 0.75], env: 0.55, damp: 0.42 },
-  touge: { zenith: '#040a1c', horizon: '#1d3158', fog: '#121d36', density: 0.0024, moon: '#a9c1ff', moonPower: 1.15, hemi: ['#4b64a6', '#101418', 0.7], env: 0.6, damp: 0.1 },
-  industrial: { zenith: '#080a14', horizon: '#54341a', fog: '#2a1d15', density: 0.0027, moon: '#9aa8cc', moonPower: 0.3, hemi: ['#8a7868', '#3a2a1c', 1.15], env: 0.6, damp: 0.22 },
+  touge: { zenith: '#040a1c', horizon: '#1d3158', fog: '#121d36', density: 0.0024, moon: '#a9c1ff', moonPower: 1.7, hemi: ['#5f79b8', '#1c2226', 1.25], env: 0.6, damp: 0.1 },
+  industrial: { zenith: '#070c1a', horizon: '#40363c', fog: '#1e1e26', density: 0.0022, moon: '#9aa8cc', moonPower: 0.5, hemi: ['#77809a', '#3a3028', 1.25], env: 0.6, damp: 0.22 },
   spa: { zenith: '#10204e', horizon: '#54608c', fog: '#363f5c', density: 0.0011, moon: '#a9b8e8', moonPower: 0.6, hemi: ['#7480a8', '#2a2f22', 1.0], env: 0.65, damp: 0.12, hourPull: 0.5 },
   shuto: { zenith: '#04081c', horizon: '#1f3a5e', fog: '#0f1c33', density: 0.0017, moon: '#8fb4e8', moonPower: 0.4, hemi: ['#4d6aa0', '#1c2030', 0.8], env: 0.6, damp: 0.5 },
   pad: { zenith: '#060a18', horizon: '#26345a', fog: '#141c30', density: 0.0013, moon: '#a9bce8', moonPower: 0.7, hemi: ['#6f80ac', '#2a2c34', 1.0], env: 0.6, damp: 0.1 },
-  momiji: { zenith: '#0a1433', horizon: '#4a4a72', fog: '#2c3350', density: 0.0026, moon: '#b9c6f2', moonPower: 0.8, hemi: ['#6a76ac', '#2a1c16', 0.85], env: 0.6, damp: 0.14 },
+  laguna: { zenith: '#16264e', horizon: '#8a6058', fog: '#4f4550', density: 0.0010, moon: '#c0b8d8', moonPower: 0.6, hemi: ['#b0a294', '#5c4526', 1.15], env: 0.7, damp: 0.08, hourPull: 0.45 },
+  atlanta: { zenith: '#0e1c42', horizon: '#56648e', fog: '#333e58', density: 0.0014, moon: '#b4c4ee', moonPower: 0.8, hemi: ['#7886b0', '#38281e', 1.0], env: 0.65, damp: 0.12, hourPull: 0.8 },
+  daytona: { zenith: '#050a1c', horizon: '#26406a', fog: '#16223a', density: 0.0009, moon: '#a8c0f0', moonPower: 0.6, hemi: ['#7488b8', '#2a3028', 1.15], env: 0.7, damp: 0.1 },
+  longbeach: { zenith: '#152a58', horizon: '#9a5a5c', fog: '#4e4058', density: 0.0012, moon: '#c4b4d8', moonPower: 0.5, hemi: ['#8c84b0', '#40342e', 0.95], env: 0.7, damp: 0.14, hourPull: 0.6 },
+  arena: { zenith: '#070a1c', horizon: '#3a2c58', fog: '#1c1a30', density: 0.0012, moon: '#b0b8f0', moonPower: 0.6, hemi: ['#8088b8', '#30303a', 1.25], env: 0.75, damp: 0.14 },
+  strip: { zenith: '#060b1e', horizon: '#3c3e66', fog: '#1e2238', density: 0.0011, moon: '#b0c2f0', moonPower: 0.7, hemi: ['#7c8ab8', '#30302c', 1.1], env: 0.7, damp: 0.08 },
+  momiji: { zenith: '#0a1433', horizon: '#4a4a72', fog: '#2c3350', density: 0.0026, moon: '#b9c6f2', moonPower: 1.2, hemi: ['#7480b4', '#33241c', 1.1], env: 0.6, damp: 0.14 },
 };
 
 /** How an hour pulls the track's own midnight mood toward itself. */
@@ -93,6 +99,8 @@ export class WeatherSystem {
       c.left = c.bottom = -26; c.right = c.top = 26; c.near = 1; c.far = 120;
       this.sun.shadow.bias = -0.0006;
       this.sun.shadow.normalBias = 0.03;
+      // Soft rim: the moon is no spotlight.
+      this.sun.shadow.radius = q.shadowSize > 1024 ? 3 : 2;
     }
     this.group.add(this.sun, this.sun.target);
     this.setLook(weather, TRACKS[track].hour ?? 'midnight');

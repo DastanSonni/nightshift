@@ -1,7 +1,7 @@
 import { CanvasTexture, Color, DataTexture, DoubleSide, LinearFilter, LinearMipmapLinearFilter, MeshBasicMaterial, MeshStandardMaterial, RepeatWrapping, RGBAFormat, SRGBColorSpace, Vector2, Vector4 } from 'three';
 import { noise2, rng } from '../core/math';
 import type { TrackDef } from '../data/tracks';
-import { MIRROR_GLSL, type WetReflection } from '../fx/WetReflection';
+import { DRY, MIRROR_GLSL, type WetReflection } from '../fx/WetReflection';
 
 let noiseTex: DataTexture | null = null;
 /** Tiling noise: r coarse, g grain, b speckle, a cracks-ish. */
@@ -38,6 +38,17 @@ const CIRCUIT = `float off = abs(lat) - uRoad.x, cut = smoothstep(1.55, 1.75, of
         vec3 stones = vec3(.17, .155, .13) * (.6 + .7 * n2.b);
         tar = mix(tar, mix(lawn, stones, smoothstep(3.9, 4.2, off + (n1.g - .5) * .5)), cut); paint *= 1. - cut;`;
 
+/** A superspeedway: a double yellow line along the apron and a groove worn by the pack. */
+const OVAL = `float yellow = max(band(lat, 1.1 - uRoad.x, .07), band(lat, 1.4 - uRoad.x, .07)); paint = max(paint, yellow); pc = mix(pc, vec3(.75, .5, .05), yellow);
+        tar *= 1. - .3 * smoothstep(4.2, .5, abs(lat + uRoad.x * .2));`;
+/** Two lanes, each with a band of burnt rubber that fades down the track, and a chequered finish. */
+const strip = (def: TrackDef) => `float half1 = uRoad.x * .5, run = along < uRoad.y * .5 ? along : along - uRoad.y, onStrip = step(-60., run) * step(run, ${(def.sprint! + 330).toFixed(1)});
+        float rubber = max(smoothstep(.55, .2, abs(abs(abs(lat) - half1) - .78)), smoothstep(1.9, .9, abs(abs(lat) - half1)) * .55) * onStrip * mix(1., .35, smoothstep(0., 300., run)) * (.75 + .4 * n2.r);
+        tar = mix(tar, vec3(.012), rubber * .85);
+        paint = max(paint, band(lat, 0., .09) * onStrip);
+        float mark = max(band(run, ${def.sprint!.toFixed(2)}, .5), max(band(run, 18.29, .08), band(run, 201.17, .08))) * step(abs(lat), uRoad.x - .3);
+        paint = max(paint, mark * onStrip); paint *= 1. - rubber * .6;`;
+
 /** Live values every ground shader reads. */
 export interface SurfaceUniforms {
   uWet: { value: number };
@@ -48,7 +59,7 @@ export interface SurfaceUniforms {
  * Tarmac with painted lines, puddles, mirror reflections and pools of street light.
  * `kind` picks how lines are derived: along the track, or on the street grid.
  */
-export function roadMaterial(def: TrackDef, length: number, mirror: WetReflection, live: SurfaceUniforms, kind: 'track' | 'grid' | 'yard'): MeshStandardMaterial {
+export function roadMaterial(def: TrackDef, length: number, mirror: WetReflection, live: SurfaceUniforms, kind: 'track' | 'grid' | 'yard' | 'grass'): MeshStandardMaterial {
   const m = new MeshStandardMaterial({ color: 0xffffff, roughness: 0.9, metalness: 0 });
   const tunnels = [0, 1].map((i) => (def.tunnels[i] ? new Vector2(def.tunnels[i][0] * length, def.tunnels[i][1] * length) : new Vector2(-1, -1)));
   const start = new Color(def.lampColor);
@@ -82,7 +93,7 @@ export function roadMaterial(def: TrackDef, length: number, mirror: WetReflectio
         // Two dark tyre lanes polished into each side of the road.
         tar *= 1. - .22 * (smoothstep(1.3, .3, abs(abs(lat) - uRoad.x * .46 - .9)) + smoothstep(1.1, .2, abs(abs(lat) - uRoad.x * .46 + .9))) * .8;
         paint = band(abs(lat), uRoad.x - .32, .075);
-        ${def.circuit ? CIRCUIT : def.flat
+        ${def.circuit ? CIRCUIT : def.sprint ? strip(def) : def.banking ? OVAL : def.id === 'arena' ? '' : def.flat
     ? 'paint = max(paint, band(lat, 0., .06) * step(fract(along / 9.), .5)); paint = max(paint, band(abs(lat), uRoad.x * .5, .05) * step(fract(along / 9. + .5), .28));'
     : 'float twin = max(band(lat, .13, .05), band(lat, -.13, .05)); paint = max(paint, twin); pc = mix(pc, vec3(.75, .42, .06), step(abs(lat), .5));'}
         float d0 = min(along, uRoad.y - along);
@@ -99,11 +110,12 @@ export function roadMaterial(def: TrackDef, length: number, mirror: WetReflectio
         float zy = step(13., g.x) * step(g.x, 16.5) * step(g.y, 9.5) * step(.5, fract(cell.y / 1.1));
         paint = max(paint, max(zx, zy) * .85);
         ` : ''}
+        ${kind === 'grass' ? 'tar = mix(vec3(.03, .055, .02), vec3(.06, .1, .034), step(.5, fract(vW.z / 14.)) * .5 + n1.r * .5) * (.6 + .5 * n2.g + .3 * n4.g * near);' : ''}
         ${kind === 'yard' ? 'tar *= 1.15; paint = band(abs(fract(vW.x / 24.) - .5) * 24., 0., .06) * step(.55, fract(vW.z / 60.)) * .5;' : ''}
         float wear = smoothstep(.2, .55, n2.r * .5 + n1.g * .35 + .12);
         paint *= wear * .85;
         diffuseColor.rgb = mix(tar, pc, paint);
-        float wet = uWet * (1. - tunnel * .85)${def.circuit && kind === 'track' ? ' * (1. - cut * .8)' : ''};
+        float wet = uWet * (1. - tunnel * .85)${kind === 'grass' ? ' * .15' : ''}${def.circuit && kind === 'track' ? ' * (1. - cut * .8)' : ''};
         float puddle = smoothstep(.56 - wet * .16, .66 - wet * .1, n3.r * .55 + n1.r * .45) * smoothstep(.02, .4, wet);
         ${kind === 'track' ? `// Water gathers in the worn tyre lanes and runs along them in broken trails.
         float lane = smoothstep(.75, .1, abs(abs(abs(lat) - uRoad.x * .46) - .9)), trail = texture2D(tNoise, vec2(lat * .16, along * .011)).r * .6 + n1.r * .4;
@@ -138,11 +150,14 @@ export function roadMaterial(def: TrackDef, length: number, mirror: WetReflectio
         if (uMirrorOn > .5) {
           float dist = length(vViewPosition), facing = clamp(dot(normalize(vViewPosition), normal), 0., 1.);
           float fres = .035 + .965 * pow(1. - facing, 4.2);
-          vec2 ripple = (texture2D(tNoise, vW.xz * .9 + uTime * .7).rg + texture2D(tNoise, vW.xz * 1.3 - uTime * .55).rg - 1.) * .02 * uWet * step(.7, uWet);
-          vec2 bump = (n2.rg - .5) * mix(.05, .006, puddle) + ripple * puddle;
-          vec3 refl = sampleMirror(vW, bump, mix(.95, .16, puddle));
           float k = fres * mix(.16 + .46 * wet, .9, puddle) * (damp1 * .9 + .06) * smoothstep(260., 60., dist);
-          outgoingLight = mix(outgoingLight, refl, clamp(k * 1.35, 0., .9));
+          // Dry tarmac mirrors next to nothing: leave the samples out where nobody could tell.
+          k = clamp((k - .012) * 1.37, 0., .9);
+          if (k > 0. && uWet > ${DRY}) {
+            vec2 bump = (n2.rg - .5) * mix(.05, .006, puddle);
+            if (uWet > .7) bump += (texture2D(tNoise, vW.xz * .9 + uTime * .7).rg + texture2D(tNoise, vW.xz * 1.3 - uTime * .55).rg - 1.) * .02 * uWet * puddle;
+            outgoingLight = mix(outgoingLight, sampleMirror(vW, bump, mix(.95, .16, puddle)), k);
+          }
         }
         outgoingLight = min(outgoingLight, vec3(1.8));
         #include <opaque_fragment>`);
@@ -194,26 +209,40 @@ export function vendingMaterial(): MeshBasicMaterial {
   return m;
 }
 
+/** Floodlights over a freight yard light everything from above, most of all near the ground where the lamps point. */
+export const YARD_LIGHT = 'vec3(1., .74, .46) * mix(.62, .1, smoothstep(0., 15., HEIGHT))';
+
 /** Tower blocks: one unit box, windows and shopfronts drawn per fragment from the instance's real size. */
 export function buildingMaterial(style: 'city' | 'shed'): MeshStandardMaterial {
   const m = new MeshStandardMaterial({ color: 0xffffff, roughness: 0.82, metalness: 0.05 });
   m.onBeforeCompile = (s) => {
     s.uniforms.tNoise = { value: noiseTexture() };
     s.vertexShader = s.vertexShader
-      .replace('#include <common>', '#include <common>\nattribute vec4 look; flat varying vec4 vLook; varying vec3 vP; varying vec3 vN2; flat varying vec3 vSize;')
+      .replace('#include <common>', '#include <common>\nattribute vec4 look; flat varying vec4 vLook; varying vec3 vP; varying vec3 vN2; flat varying vec3 vSize; varying vec3 vLine;')
       .replace('#include <begin_vertex>', `#include <begin_vertex>
         vSize = vec3(length(instanceMatrix[0].xyz), length(instanceMatrix[1].xyz), length(instanceMatrix[2].xyz));
-        vP = position * vSize + vec3(0., vSize.y * .5, 0.); vN2 = normal; vLook = look;`);
+        vP = position * vSize + vec3(0., vSize.y * .5, 0.); vN2 = normal; vLook = look;
+        // Line of sight in the block's own axes, for looking into its rooms.
+        vec3 sight = (instanceMatrix * vec4(position, 1.)).xyz - cameraPosition;
+        vLine = vec3(dot(sight, instanceMatrix[0].xyz), dot(sight, instanceMatrix[1].xyz), dot(sight, instanceMatrix[2].xyz)) / vSize;`);
     s.fragmentShader = s.fragmentShader
       .replace('#include <common>', `#include <common>
-        flat varying vec4 vLook; varying vec3 vP; varying vec3 vN2; flat varying vec3 vSize; uniform sampler2D tNoise;
-        float h2(vec2 p){ p = fract(p * vec2(123.34, 456.21)); p += dot(p, p + 45.32); return fract(p.x * p.y); }`)
+        flat varying vec4 vLook; varying vec3 vP; varying vec3 vN2; flat varying vec3 vSize; varying vec3 vLine; uniform sampler2D tNoise;
+        float h2(vec2 p){ p = fract(p * vec2(123.34, 456.21)); p += dot(p, p + 45.32); return fract(p.x * p.y); }
+        // Where the line of sight ends in a room of this size behind the glass: no geometry, but it moves like some.
+        vec3 inside(vec2 at, vec3 size, vec3 d){
+          vec3 away = vec3(d.x > 0. ? size.x : 0., d.y > 0. ? size.y : 0., size.z), t = (away - vec3(at, 0.)) / (abs(d) + 1e-4) * vec3(d.x > 0. ? 1. : -1., d.y > 0. ? 1. : -1., 1.);
+          return vec3(at, 0.) + d * min(t.x, min(t.y, t.z));
+        }`)
       .replace('#include <color_fragment>', `#include <color_fragment>
         float wall = step(abs(vN2.y), .5); vec3 lit = vec3(0.);
         vec2 f = vec2(abs(vN2.x) > .5 ? vP.z + vSize.z * .5 : vP.x + vSize.x * .5, vP.y);
         float widthM = abs(vN2.x) > .5 ? vSize.z : vSize.x;
-        float grime = texture2D(tNoise, f * .035 + vLook.xy).r;
-        diffuseColor.rgb *= mix(.6, 1.15, grime);
+        float grime = texture2D(tNoise, f * .035 + vLook.xy).r, glass = 0.;
+        vec3 line = abs(vN2.x) > .5 ? vec3(vLine.z, vLine.y, -vLine.x * sign(vN2.x)) : vec3(vLine.x, vLine.y, -vLine.z * sign(vN2.z));
+        line /= max(line.z, .02 * length(line));
+        // Rain streaks below, and the darkness that gathers where a wall meets the ground.
+        diffuseColor.rgb *= mix(.6, 1.15, grime) * mix(1., .72 + .5 * texture2D(tNoise, vec2(f.x * .19, f.y * .012)).r, wall) * mix(1., mix(.5, 1., smoothstep(0., 5., f.y)), wall);
         ${style === 'city' ? `
         vec2 pitch = vec2(mix(1.5, 3.4, vLook.x), mix(3., 3.7, vLook.y));
         vec2 id = floor(vec2(f.x, f.y - 4.6) / pitch), c = fract(vec2(f.x, f.y - 4.6) / pitch);
@@ -223,18 +252,51 @@ export function buildingMaterial(style: 'city' | 'shed'): MeshStandardMaterial {
         float seed = h2(id + vLook.zw * 91.), floorOn = h2(vec2(id.y, vLook.w * 37.));
         float on = step(mix(.8, .52, step(.7, floorOn)), seed);
         vec3 tone = mix(vec3(1., .72, .42), vec3(.72, .86, 1.), step(.55, h2(vec2(vLook.w * 7., id.y * .37))));
-        float far = smoothstep(.45, 1.4, aa);
-        diffuseColor.rgb = mix(diffuseColor.rgb, vec3(.015, .02, .03), win * (1. - far));
-        lit += tone * mix(win * on * (.35 + .9 * h2(id * 1.7 + 3.)), .16 * wall * step(4.6, f.y), far);
+        float far = smoothstep(.45, 1.4, aa), close = smoothstep(.09, .03, aa);
+        // The pane sits a hand's breadth behind the wall, so the opening shows its sides.
+        vec2 pane = c + line.xy * .2 / pitch;
+        float reveal = vLook.z > .62 ? 0. : 1. - step(.1, pane.x) * step(pane.x, .9);
+        reveal = max(reveal, 1. - step(.26, pane.y) * step(pane.y, .86)) * close * win;
+        float bar = smoothstep(.035, .02, abs(fract(pane.x * (vLook.z > .62 ? 2. : 1.) + .5) - .5)) * close * win;
+        glass = win * (1. - max(reveal, bar)) * (1. - far);
+        float ledge = wall * step(4.6, f.y) * smoothstep(.06, .03, abs(c.y - .2)) * (1. - far) * .5;
+        diffuseColor.rgb *= 1. + ledge; diffuseColor.rgb *= 1. - .45 * wall * smoothstep(.2, .05, c.y) * step(4.6, f.y) * (1. - far);
+        diffuseColor.rgb = mix(diffuseColor.rgb, vec3(.015, .02, .03), glass);
+        diffuseColor.rgb *= 1. - .45 * max(reveal, bar);
+        float taste = h2(id * 1.7 + 3.), bright = .35 + .9 * taste;
+        vec3 flatRoom = tone * bright, deep = flatRoom;
+        if (close > 0. && glass * on > 0.) {
+          vec3 size = vec3(pitch, 3.4 + 2. * taste), e = inside(clamp(pane, 0., 1.) * pitch, size, line), r = e / size;
+          float back = step(.995, r.z), lampAt = length((r.xz - vec2(.5, .45)) * vec2(1.4, 1.));
+          float furniture = back * step(r.y, .24 + .42 * h2(vec2(floor(r.x * 4.), seed * 57.)));
+          vec3 paintwork = mix(vec3(1.), .55 + .6 * cos(6.28 * (seed * 3. + vec3(0., .2, .45))), .35);
+          deep = tone * bright * paintwork * mix(1.15 - .5 * r.z, .8, back) * mix(1., .55, step(r.y, .005)) * (1. - .68 * furniture);
+          deep += tone * step(.995, r.y) * smoothstep(.34, .2, lampAt) * 1.4;
+          // Some have drawn the blinds.
+          deep = mix(deep, tone * bright * .55 * (.75 + .25 * step(.35, fract(pane.y * pitch.y * 9.))), step(.68, h2(id * 3.1 + vLook.x)));
+        }
+        lit += mix(glass * on * mix(flatRoom, deep, close), tone * .16 * wall * step(4.6, f.y), far);
         // Street level: shutters, or a bright shopfront.
         float bay = 5.2, sid = floor(f.x / bay), sx = fract(f.x / bay), open = step(.42, h2(vec2(sid, vLook.w * 53.)));
         float front = wall * step(f.y, 3.3) * step(.35, f.y) * smoothstep(.04, .06, sx) * smoothstep(.96, .94, sx);
         vec3 shop = mix(vec3(1., .78, .5), mix(vec3(.75, .92, 1.), vec3(1., .5, .55), step(.7, h2(vec2(sid + 9., vLook.z)))), step(.45, h2(vec2(sid, 4. + vLook.x))));
-        float shelf = .55 + .45 * step(.3, fract(f.y * 1.6)) * step(.2, fract(f.x * 2.3 + h2(vec2(sid, floor(f.y * 1.6)))));
-        lit += front * open * shop * shelf * 1.15;
+        if (front * open > 0.) {
+          vec3 size = vec3(bay, 3.2, 5.), e = inside(vec2(sx * bay, f.y - .2), size, line), r = e / size;
+          float fine = smoothstep(.5, .15, fwidth(f.x) * 5.);
+          vec2 shelfUv = vec2(r.z > .995 ? e.x : e.z + 7., e.y), goods = floor(shelfUv * vec2(4.5, 2.1));
+          vec3 wares = mix(vec3(.72, .66, .58), .5 + .5 * cos(6.28 * (h2(goods + sid) + vec3(0., .33, .67))), .42) * (.3 + .75 * h2(goods * 1.9 + 2.));
+          float rack = step(.14, fract(shelfUv.y * 2.1)) * step(.07, fract(shelfUv.x * 4.5)) * step(.3, e.y) * step(e.y, 2.5) * step(r.y, .99) * step(.01, r.y);
+          vec3 wallTone = shop * (r.z > .995 ? .75 : .5 + .25 * (1. - r.z));
+          vec3 view = mix(wallTone, wares * shop * .85, rack * fine);
+          view = mix(view, shop * (.32 + .2 * step(.5, fract(e.x * .9) ) ), step(r.y, .005));
+          view += shop * step(.99, r.y) * step(.5, fract(e.z * .7)) * step(abs(fract(r.x * 2.) - .5), .12) * 2.2;
+          // A counter across the middle and a door to one side.
+          float stile = max(smoothstep(.012, .006, abs(sx - .72)), smoothstep(.012, .006, abs(sx - .97))) + smoothstep(.05, .03, abs(f.y - 2.55));
+          lit += front * view * 1.25 * (1. - min(stile, 1.) * .85); glass = max(glass, front * .9);
+        }
         diffuseColor.rgb = mix(diffuseColor.rgb, vec3(.09) * (.6 + .4 * step(.5, fract(f.y * 5.))), front * (1. - open));
         float fascia = wall * step(3.4, f.y) * step(f.y, 4.2) * open * smoothstep(.02, .04, sx) * smoothstep(.98, .96, sx);
-        lit += fascia * shop.gbr * .8;` : `
+        lit += fascia * shop.gbr * (.35 + .75 * step(.45, h2(floor(vec2(sx * 11., 3.)) + sid)) * step(.22, fract(sx * 11.)) * step(3.58, f.y) * step(f.y, 4.02) * step(.16, sx) * step(sx, .84));` : `
         // Corrugated sheds with loading doors and a strip of clerestory glass.
         float rib = .5 + .5 * sin(f.x * 9.);
         diffuseColor.rgb *= mix(1., .72 + .28 * rib, wall * smoothstep(1.2, .2, fwidth(f.x) * 9.));
@@ -243,7 +305,9 @@ export function buildingMaterial(style: 'city' | 'shed'): MeshStandardMaterial {
         diffuseColor.rgb = mix(diffuseColor.rgb, vec3(.12, .12, .125) * (.6 + .4 * step(.5, fract(f.y * 3.))), door);
         float strip = wall * step(vSize.y - 2.4, f.y) * step(f.y, vSize.y - 1.2) * step(.08, fract(f.x / 1.6));
         lit += strip * vec3(1., .66, .3) * step(.5, vLook.z) * (.25 + .5 * h2(vec2(floor(f.x / 1.6), vLook.x)));
-        lit += wall * vec3(1., .6, .25) * .9 * smoothstep(2.6, 0., length(vec2((sx - .5) * bay, f.y - 5.2))) * step(.45, h2(vec2(sid, vLook.w * 31.))) * .35;`}`)
+        lit += wall * vec3(1., .6, .25) * .9 * smoothstep(2.6, 0., length(vec2((sx - .5) * bay, f.y - 5.2))) * step(.45, h2(vec2(sid, vLook.w * 31.))) * .35;
+        lit += diffuseColor.rgb * ${YARD_LIGHT.replaceAll('HEIGHT', 'f.y')} * 2.;`}`)
+      .replace('#include <roughnessmap_fragment>', 'float roughnessFactor = mix(roughness, .42, glass);')
       .replace('#include <emissivemap_fragment>', '#include <emissivemap_fragment>\ntotalEmissiveRadiance += lit * (vLook.y * .55 + .22);');
   };
   m.customProgramCacheKey = () => `building-${style}`;

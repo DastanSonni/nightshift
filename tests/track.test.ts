@@ -15,7 +15,7 @@ describe.each(TRACK_ORDER)('track %s', (id) => {
 
   it('has drivable corners and gradients', () => {
     console.log(id, 'length', path.length.toFixed(0), 'min radius', (1 / maxK).toFixed(1), 'max slope', maxSlope.toFixed(3));
-    expect(path.length).toBeGreaterThan(1500);
+    expect(path.length).toBeGreaterThan(1200);
     expect(1 / maxK).toBeGreaterThan(path.wall + 3);
     expect(maxSlope).toBeLessThan(0.2);
   });

@@ -66,7 +66,8 @@ export class Simulation {
       this.race.add(v, r.name, r.personality);
       this.brains.set(v, new AIController(v, this.path, r.personality, config.difficulty, WEATHER_GRIP[config.weather], this.random));
     }
-    this.race.grid(config.mode === 'touge' ? 1 : Math.min(3, rivals.length));
+    this.race.grid(this.race.sprint ? 0 : config.mode === 'touge' ? 1 : Math.min(3, rivals.length));
+    if (this.race.sprint) for (const [v, brain] of this.brains) brain.lane = v.road.lat;
     for (const v of this.vehicles) v.physics.mods.surfaceGrip = WEATHER_GRIP[config.weather];
   }
 
@@ -76,7 +77,9 @@ export class Simulation {
   /** Hand the player's car to a driver: used after the finish line and by automated tests. */
   enableAutopilot(): void {
     if (!this.brains.has(this.player)) {
-      this.brains.set(this.player, new AIController(this.player, this.path, 'balanced', 'pro', WEATHER_GRIP[this.config.weather], this.random));
+      const brain = new AIController(this.player, this.path, 'balanced', 'pro', WEATHER_GRIP[this.config.weather], this.random);
+      if (this.race.sprint) brain.lane = this.player.road.lat;
+      this.brains.set(this.player, brain);
     }
   }
 

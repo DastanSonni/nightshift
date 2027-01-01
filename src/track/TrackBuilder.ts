@@ -17,7 +17,7 @@ export function sweep(path: TrackPath, profile: [number, number][], from: number
     const i = ((k % path.count) + path.count) % path.count;
     if (skip?.(i)) { prev = -1; continue; }
     const base = pos.length / 3;
-    for (const [lat, y] of profile) pos.push(path.px[i] - path.tz[i] * lat, path.py[i] + y, path.pz[i] + path.tx[i] * lat);
+    for (const [lat, y] of profile) pos.push(path.px[i] - path.tz[i] * lat, path.heightAt(i, lat) + y, path.pz[i] + path.tx[i] * lat);
     if (prev >= 0) for (let j = 0; j < m - 1; j++) idx.push(prev + j, prev + j + 1, base + j, prev + j + 1, base + j + 1, base + j);
     prev = base;
   }
@@ -70,7 +70,7 @@ export class TrackBuilder {
   readonly raceOnly = new Group();
   private readonly lights: PointLight[] = [];
 
-  constructor(readonly path: TrackPath, private readonly mirror: WetReflection, private readonly live: SurfaceUniforms) {
+  constructor(readonly path: TrackPath, private readonly mirror: WetReflection, readonly live: SurfaceUniforms) {
     this.group.add(this.raceOnly);
   }
 
@@ -81,7 +81,7 @@ export class TrackBuilder {
       const i = k % n;
       cols.forEach((lat, c) => {
         const v = k * cols.length + c;
-        pos.set([path.px[i] - path.tz[i] * lat, path.py[i], path.pz[i] + path.tx[i] * lat], v * 3);
+        pos.set([path.px[i] - path.tz[i] * lat, path.heightAt(i, lat), path.pz[i] + path.tx[i] * lat], v * 3);
         road.set([lat, k * path.step], v * 2);
         if (k < n && c < cols.length - 1) idx.push(v, v + 1, v + cols.length, v + 1, v + cols.length + 1, v + cols.length);
       });
@@ -98,7 +98,7 @@ export class TrackBuilder {
   }
 
   /** Flat ground for the street circuits, drivable in free roam. */
-  ground(kind: 'grid' | 'yard', size: number): void {
+  ground(kind: 'grid' | 'yard' | 'grass', size: number): void {
     const g = new PlaneGeometry(size, size, 1, 1).rotateX(-Math.PI / 2);
     g.setAttribute('road', new BufferAttribute(new Float32Array(g.getAttribute('position').count * 2).fill(-999), 2));
     const mesh = new Mesh(g, roadMaterial(this.path.def, this.path.length, this.mirror, this.live, kind));
@@ -136,7 +136,7 @@ export class TrackBuilder {
       for (let i = 0; i < n; i += 4) {
         if (open(i)) continue;
         const lat = (w + (kind === 'rail' ? 0.16 : 0.29)) * side;
-        const p = { x: path.px[i] - path.tz[i] * lat, y: path.py[i], z: path.pz[i] + path.tx[i] * lat, yaw: Math.atan2(path.tx[i], path.tz[i]) };
+        const p = { x: path.px[i] - path.tz[i] * lat, y: path.heightAt(i, lat), z: path.pz[i] + path.tx[i] * lat, yaw: Math.atan2(path.tx[i], path.tz[i]) };
         if (kind === 'rail') posts.push(p);
         if (i % 8 === 0) (side < 0 ? dotsL : dotsR).push({ ...p, y: p.y + (kind === 'rail' ? 0.8 : 0.94) });
       }
@@ -172,7 +172,7 @@ export class TrackBuilder {
       const side = k > 0 ? -1 : 1;
       if (!path.hasWall(i, side)) continue;
       const lat = (path.wall + 0.75) * side;
-      (k > 0 ? right : left).push({ x: path.px[i] - path.tz[i] * lat, y: path.py[i] + 1.35, z: path.pz[i] + path.tx[i] * lat, yaw: Math.atan2(path.tx[i], path.tz[i]) + (side * -Math.PI) / 2 });
+      (k > 0 ? right : left).push({ x: path.px[i] - path.tz[i] * lat, y: path.heightAt(i, lat) + 1.35, z: path.pz[i] + path.tx[i] * lat, yaw: Math.atan2(path.tx[i], path.tz[i]) + (side * -Math.PI) / 2 });
     }
     const board = new PlaneGeometry(1.7, 0.85), flip = new PlaneGeometry(1.7, 0.85), uv = flip.getAttribute('uv');
     for (let i = 0; i < uv.count; i++) uv.setX(i, 1 - uv.getX(i));
@@ -244,7 +244,7 @@ export class TrackBuilder {
       const i = k % path.count;
       if (path.py[i] < 0.05 || path.inRange(i * path.step, path.def.bridges ?? [])) { prev = -1; continue; }
       const base = pos.length / 3;
-      for (const [lat, y] of [[-w, -0.1], [-w, path.py[i] - 0.02], [w, path.py[i] - 0.02], [w, -0.1]]) pos.push(path.px[i] - path.tz[i] * lat, y, path.pz[i] + path.tx[i] * lat);
+      for (const [lat, y] of [[-w, -0.1], [-w, path.heightAt(i, -w) - 0.02], [w, path.heightAt(i, w) - 0.02], [w, -0.1]]) pos.push(path.px[i] - path.tz[i] * lat, y, path.pz[i] + path.tx[i] * lat);
       if (prev >= 0) for (const j of [0, 2]) idx.push(prev + j, prev + j + 1, base + j, prev + j + 1, base + j + 1, base + j);
       prev = base;
     }

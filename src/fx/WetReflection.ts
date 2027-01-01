@@ -1,5 +1,8 @@
-import { LinearFilter, LinearMipmapLinearFilter, Matrix4, PerspectiveCamera, Plane, Vector3, Vector4, WebGLRenderTarget, HalfFloatType } from 'three';
+import { LinearFilter, LinearMipmapLinearFilter, Matrix4, PerspectiveCamera, Plane, Vector3, Vector4, WebGLRenderTarget, RGBFormat, UnsignedInt101111Type } from 'three';
 import type { Scene, WebGLRenderer } from 'three';
+
+/** Ground drier than this shows nothing of the mirror worth drawing it for. */
+export const DRY = 0.15;
 
 /** Renders the scene mirrored in the road plane under the camera. Road shaders sample it by world position. */
 export class WetReflection {
@@ -21,7 +24,7 @@ export class WetReflection {
     this.uniforms.uMirrorOn.value = scale > 0 ? 1 : 0;
     if (scale <= 0) { this.uniforms.tMirror.value = null; return; }
     this.target = new WebGLRenderTarget(Math.max(64, Math.round(width * scale)), Math.max(64, Math.round(height * scale)), {
-      type: HalfFloatType, generateMipmaps: true, minFilter: LinearMipmapLinearFilter, magFilter: LinearFilter,
+      type: UnsignedInt101111Type, format: RGBFormat, generateMipmaps: true, minFilter: LinearMipmapLinearFilter, magFilter: LinearFilter,
     });
     this.uniforms.tMirror.value = this.target.texture;
   }
@@ -80,9 +83,9 @@ export const MIRROR_GLSL = /* glsl */ `
     vec2 uv = m.xy / m.w + bump;
     vec3 c = vec3(0.);
     // Rough wet tarmac smears highlights toward the viewer, so spread the samples vertically.
-    for (int i = 0; i < 6; i++) {
-      float o = (float(i) - 2.) * blur;
+    for (int i = 0; i < 4; i++) {
+      float o = (float(i) * 1.6 - 2.) * blur;
       c += min(texture2D(tMirror, uv - vec2(bump.y * .4, o * .055), blur * 3.2).rgb, vec3(2.2));
     }
-    return c / 6.;
+    return c * .25;
   }`;

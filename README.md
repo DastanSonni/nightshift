@@ -1,6 +1,6 @@
 # NIGHTSHIFT
 
-A 3D street racing game that runs in the browser. Six tracks, ten cars, one long night.
+A 3D street racing game that runs in the browser. Twelve tracks, ten cars, one long night.
 
 **[Play it in your browser](https://dastansonni.github.io/nightshift/)**
 
@@ -60,9 +60,9 @@ The foot brake never starts a slide: in a corner it slows the car and keeps it o
 
 ## What is in it
 
-- **Modes:** circuit race, touge battle, drift challenge, time attack, free roam, and a nine-event career.
+- **Modes:** circuit race, drag race, touge battle, drift challenge, time attack, free roam, and a sixteen-event career.
 - **Drift test:** an empty pad with live speed, drift and slip angles, yaw rate, sideways speed and the grip of each axle. Keys 1 to 0 run one scripted manoeuvre on your own car, T runs all thirteen and marks each pass or fail. `npm test` drives the same scripts on every car.
-- **Tracks:** Tokyo Night, Tokyo Night Circuit, Spa-Francorchamps, Mountain Touge, Momiji Touge and Industrial District, each in clear weather, rain or fog. Rain lowers grip.
+- **Tracks:** Tokyo Night, Tokyo Night Circuit, Long Beach, Spa-Francorchamps, Laguna Seca, Road Atlanta, Daytona with banked turns, Mountain Touge, Momiji Touge, Industrial District, Drift Arena and a 402 m Drag Strip, each in clear weather, rain or fog. Rain lowers grip.
 - **Cars:** ten, in three classes. Drift: Hachi, Kaze R, Tsuki GT-4. Street: Haneul GT, Adler V8 T, Velluto Q, Vanta. Drag: Brute, Bison 454, Blitz 1320. Each has its own physics and its own engine sound, built from its firing order and exhaust.
 - **Driving:** weight transfer, suspension, gears, controllable slides, and damage that dents the body and hurts handling.
 - **Rivals:** aggressive, balanced, defensive and drifting drivers.

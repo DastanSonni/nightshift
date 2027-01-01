@@ -67,6 +67,8 @@ export class AIController {
   private right = Infinity;
   /** Someone is close enough that a slide would collect them. */
   private crowded = false;
+  /** Drag racing: the lateral position to hold from start to finish, instead of the racing line. */
+  lane: number | null = null;
   private readonly aim = { x: 0, y: 0, z: 0 };
 
   constructor(
@@ -89,7 +91,9 @@ export class AIController {
     const plan = new Float32Array(n), top = (spec.maxSpeed / 3.6) * this.straight;
     for (let i = 0; i < n; i++) {
       const k = Math.max(Math.abs(path.lineCurvature[i]), 1e-4);
-      plan[i] = Math.min(top, Math.sqrt((mu * 0.82 * traits.corner * skill) / k));
+      // A road that leans into the corner lets gravity do part of the turning.
+      const lean = 9.81 * Math.max(0, -path.bank[i] * Math.sign(path.curvature[i]));
+      plan[i] = Math.min(top, Math.sqrt((mu * 0.82 * traits.corner * skill + lean * 0.9) / k));
     }
     const brake = Math.min(spec.brakePower, mu) * 0.72 * traits.braking * Math.min(skill, 1);
     for (let i = n * 2 - 1; i >= 0; i--) {
@@ -110,15 +114,15 @@ export class AIController {
     if (this.mistake > 0) this.mistake -= dt;
     else if (this.random() < (traits.errors / 60) * (1 + 2.5 * this.pressure * traits.nerves) * dt && v > 15) this.mistake = 0.5 + this.random() * 0.7;
 
-    const { shift, follow, chased } = this.readTraffic(v, half, others);
+    const { shift, follow, chased } = this.lane === null ? this.readTraffic(v, half, others) : { shift: 0, follow: Infinity, chased: false };
     this.pressure = damp(this.pressure, chased ? 1 : 0, chased ? 0.5 : 0.8, dt);
     this.offset = damp(this.offset, shift, shift === 0 ? 0.9 : 2.4, dt);
 
     // Steering: chase a point ahead on the chosen line.
     const look = clamp(4.5 + v * 0.36, 6, 32);
     const at = path.indexAt(road.s + look);
-    const drift = Math.sin(this.wobble * 0.7) * 0.25 + (this.mistake > 0 ? Math.sin(this.wobble * 5) * 1.1 : 0);
-    path.pointAt(road.s + look, this.inRoom(path.raceLine[at] + this.offset + drift, half), this.aim);
+    const drift = this.lane !== null ? 0 : Math.sin(this.wobble * 0.7) * 0.25 + (this.mistake > 0 ? Math.sin(this.wobble * 5) * 1.1 : 0);
+    path.pointAt(road.s + look, this.lane ?? this.inRoom(path.raceLine[at] + this.offset + drift, half), this.aim);
     const dx = this.aim.x - physics.position.x, dz = this.aim.z - physics.position.z;
     const f = dx * physics.forward.x + dz * physics.forward.z, r = dx * physics.right.x + dz * physics.right.z;
     // While sliding, aim with the direction of travel, not the nose.

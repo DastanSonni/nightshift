@@ -1,5 +1,5 @@
 export type CarId = 'kaze' | 'hachi' | 'brute' | 'vanta' | 'tsuki' | 'adler' | 'bison' | 'velluto' | 'haneul' | 'blitz';
-export type TrackId = 'tokyo' | 'touge' | 'industrial' | 'spa' | 'shuto' | 'momiji' | 'pad';
+export type TrackId = 'tokyo' | 'touge' | 'industrial' | 'spa' | 'shuto' | 'momiji' | 'laguna' | 'atlanta' | 'daytona' | 'longbeach' | 'arena' | 'strip' | 'pad';
 /** Hour a track is lit for. */
 export type TimeId = 'dusk' | 'midnight' | 'predawn';
 export type ModeId = 'circuit' | 'touge' | 'drift' | 'timeattack' | 'freeroam' | 'drifttest';

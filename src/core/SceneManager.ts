@@ -5,7 +5,7 @@ import {
 import type { Texture } from 'three';
 import { AUTO_GRAPHICS, profileFor, type QualityProfile } from '../data/quality';
 import { PostFX } from '../fx/PostFX';
-import { WetReflection } from '../fx/WetReflection';
+import { DRY, WetReflection } from '../fx/WetReflection';
 import { renderScale } from './renderScale';
 import type { GraphicsSettings, Quality } from './types';
 
@@ -29,6 +29,8 @@ export class SceneManager {
   private readonly mirrorPoint = new Vector3();
   private readonly mirrorNormal = new Vector3(0, 1, 0);
   useMirror = false;
+  /** How wet the ground is, 0..1. */
+  wet = 1;
   /** Photo mode: a still picture can afford every effect, whatever the quality level. */
   private studio = false;
 
@@ -108,7 +110,7 @@ export class SceneManager {
 
   render(dt: number): void {
     this.renderer.info.reset();
-    if (this.useMirror && this.mirror.enabled) this.mirror.render(this.renderer, this.scene, this.camera, this.mirrorPoint, this.mirrorNormal);
+    if (this.useMirror && this.mirror.enabled && this.wet > DRY) this.mirror.render(this.renderer, this.scene, this.camera, this.mirrorPoint, this.mirrorNormal);
     this.post.render(dt, this.scene, this.camera);
   }
 

@@ -35,9 +35,26 @@ const UP = /* glsl */ `
 const FINISH = /* glsl */ `
   uniform sampler2D tDiffuse, tGlow; uniform float uGlow, uFx, uSpeed, uNitro, uHit, uTime, uMono, uStreak, uSharp; uniform vec2 uTexel; uniform vec3 uTint; varying vec2 vUv;
   float hash(vec2 p){ return fract(sin(dot(p, vec2(12.9898, 78.233)) + uTime) * 43758.5453); }
+  float luma(vec3 c){ float l = dot(c, vec3(.299, .587, .114)); return l / (1. + l); }
+  vec3 tap(vec2 o){ return min(texture2D(tDiffuse, vUv + o * uTexel).rgb, vec3(8.)); }
   void main(){
     vec2 c = vUv - vec2(.5, .47); float r = length(c * vec2(1.25, 1.));
     vec3 col = texture2D(tDiffuse, vUv).rgb;
+    bool edge = false;
+    #ifdef SMOOTH
+      {
+        // Blend along an edge, found from the brightness of the four corners (after T. Lottes, FXAA).
+        vec3 nw = tap(vec2(-.5, .5)), ne = tap(vec2(.5, .5)), sw = tap(vec2(-.5, -.5)), se = tap(vec2(.5, -.5));
+        float a = luma(nw), b = luma(ne), d = luma(sw), e = luma(se), m = luma(col), lo = min(m, min(min(a, b), min(d, e))), hi = max(m, max(max(a, b), max(d, e)));
+        if (hi - lo > max(.035, hi * .125)) {
+          vec2 dir = vec2(d + e - a - b, a + d - b - e);
+          dir = clamp(dir / (min(abs(dir.x), abs(dir.y)) + max((a + b + d + e) * .03, .008)), -6., 6.);
+          vec3 near = .5 * (tap(dir * (1. / 3. - .5)) + tap(dir * (2. / 3. - .5))), wide = near * .5 + .25 * (tap(dir * -.5) + tap(dir * .5));
+          float w = luma(wide);
+          col = w < lo || w > hi ? near : wide; edge = true;
+        }
+      }
+    #endif
     #ifdef SCREEN_FX
       // Driving keeps the road and everything worth looking at sharp: only the rim of the picture streaks, and only when really fast.
       float fast = mix(smoothstep(.55, 1., uSpeed) * .022, uSpeed * .045, uStreak);
@@ -54,7 +71,7 @@ const FINISH = /* glsl */ `
       col.b = mix(col.b, texture2D(tDiffuse, vUv - c * (blur * .5 - ca * 2.)).b, .65);
       }
     #endif
-    if (uSharp > 0.) {
+    if (uSharp > 0. && !edge) {
       // Drawn below the screen's own resolution: give the edges back what the enlargement takes, within what the neighbours allow.
       vec3 n = texture2D(tDiffuse, vUv + vec2(0., uTexel.y)).rgb, s = texture2D(tDiffuse, vUv - vec2(0., uTexel.y)).rgb, e = texture2D(tDiffuse, vUv + vec2(uTexel.x, 0.)).rgb, w = texture2D(tDiffuse, vUv - vec2(uTexel.x, 0.)).rgb;
       col = clamp(col + (col - (n + s + e + w) * .25) * uSharp, min(col, min(min(n, s), min(e, w))), max(col, max(max(n, s), max(e, w))));
@@ -124,7 +141,7 @@ export class PostFX {
       if (q.bloom) for (let i = 0; i < LEVELS; i++) this.glow.push(new WebGLRenderTarget(1, 1, { type: HalfFloatType, depthBuffer: false, minFilter: LinearFilter, magFilter: LinearFilter }));
       this.finish = new ShaderMaterial({
         uniforms: { tDiffuse: { value: this.target.texture }, tGlow: { value: this.glow[0]?.texture ?? null }, uGlow: { value: 0 }, uFx: { value: 1 }, uSpeed: { value: 0 }, uNitro: { value: 0 }, uHit: { value: 0 }, uTime: { value: 0 }, uTint: { value: new Vector3(1, 1, 1) }, uMono: { value: 0 }, uStreak: { value: 0 }, uSharp: { value: 0 }, uTexel: { value: new Vector2() } },
-        defines: { ...(q.screenFx ? { SCREEN_FX: '' } : {}), ...(q.bloom ? { GLOW: '' } : {}) },
+        defines: { ...(q.screenFx ? { SCREEN_FX: '' } : {}), ...(q.msaa ? {} : { SMOOTH: '' }), ...(q.bloom ? { GLOW: '' } : {}) },
         vertexShader: FULLSCREEN, fragmentShader: FINISH, depthTest: false, depthWrite: false, blending: NoBlending,
       });
     }

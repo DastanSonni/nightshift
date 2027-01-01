@@ -81,13 +81,13 @@ export function mainMenu(g: GameApi): Screen {
   const entry = (label: string, note: string, run: () => void, first = false) => h('button', { class: 'menu-item', 'data-first': first || undefined, onclick: () => { g.sound('pick'); run(); } }, h('span', { class: 'name' }, label), h('span', { class: 'note' }, note));
   const next = CAREER.find((e) => !g.save.career.includes(e.id)), player = musicPlayer(g.music);
   const list = h('nav', { class: 'menu', 'aria-label': 'Main menu' },
-    entry('START RACE', `${MODES[g.save.race.mode].name}, ${TRACKS[g.save.race.track].name}`, () => g.go('setup'), true),
+    entry('START RACE', `${modeName(g.save.race)}, ${TRACKS[g.save.race.track].name}`, () => g.go('setup'), true),
     entry('CAREER', next ? `Next: ${next.title}, ${next.time}` : 'Night complete', () => g.go('career')),
     entry('CHALLENGES', `${Object.values(g.save.challenges).filter((c) => c.medal).length} of ${CHALLENGES.length} with a medal`, () => g.go('challenges')),
     entry('RACE MODES', 'Circuit, touge, drift, time attack, free roam, drift test', () => g.go('modes')),
     entry('GARAGE', `Paint, wheels, body kit, suspension, performance`, () => g.go('garage')),
     entry('CAR SELECT', `${g.save.cars.length} of ${CAR_ORDER.length} owned`, () => g.go('cars')),
-    entry('TRACK SELECT', 'Six roads, from the Bayshore to Spa', () => g.go('tracks')),
+    entry('TRACK SELECT', 'Twelve roads, from Shinjuku to Daytona', () => g.go('tracks')),
     entry('SETTINGS', 'Graphics, audio, controls, gameplay', () => g.go('settings')));
   // The lane marker slides to whichever item is active, like a car changing lanes.
   const marker = h('i', { class: 'marker' });
@@ -117,9 +117,17 @@ export function normalise(c: RaceConfig): RaceConfig {
   if (n.mode === 'drift' || isOpen(n.mode)) n.laps = 1;
   if (n.mode === 'drifttest') n.track = 'pad';
   else if (n.track === 'pad') n.track = TRACK_ORDER[0];
+  // A drag strip has one kind of race: two cars, one run.
+  if (TRACKS[n.track].sprint && n.mode !== 'circuit' && !isOpen(n.mode)) n.track = TRACK_ORDER[0];
   if (n.mode === 'circuit') n.opponents = clamp(n.opponents || 4, 1, 5);
+  if (TRACKS[n.track].sprint && n.mode === 'circuit') { n.opponents = 1; n.laps = 1; }
   return n;
 }
+
+/** What a race is called, given where it is held. */
+const modeName = (c: RaceConfig, mode = c.mode) => (mode === 'circuit' && TRACKS[c.track].sprint ? 'Drag race' : MODES[mode].name);
+/** Choosing a drag strip also chooses the drag race. */
+const onTrack = (track: TrackId): Partial<RaceConfig> => ({ track, ...(TRACKS[track].sprint ? { mode: 'circuit' } : {}) });
 
 export function setup(g: GameApi): Screen {
   const c = g.save.race, t = TRACKS[c.track], shape = mapShape(c.track), best = g.save.records[recordKey(c.track, 'lap')], drift = g.save.records[recordKey(c.track, 'drift')];
@@ -131,16 +139,16 @@ export function setup(g: GameApi): Screen {
     el: h('section', { class: 'screen setup' }, header(g, 'Race setup', back),
       h('div', { class: 'cols' },
         h('div', { class: 'panel scroll' },
-          stepper('Mode', MODE_ORDER, c.mode, (m) => MODES[m].name, (mode) => set({ mode })),
-          c.mode === 'drifttest' ? null : stepper('Track', TRACK_ORDER, c.track, (id) => TRACKS[id].name, (track) => set({ track })),
+          stepper('Mode', MODE_ORDER, c.mode, (m) => modeName(c, m), (mode) => set({ mode })),
+          c.mode === 'drifttest' ? null : stepper('Track', TRACK_ORDER, c.track, (id) => TRACKS[id].name, (track) => set(onTrack(track))),
           stepper('Weather', ['clear', 'rain', 'fog'] as const, c.weather, (w) => WEATHER[w], (weather) => set({ weather })),
-          c.mode === 'circuit' || c.mode === 'timeattack' ? stepper('Laps', [1, 2, 3, 5], c.laps, String, (laps) => set({ laps })) : null,
-          c.mode === 'circuit' ? stepper('Rivals', [1, 2, 3, 4, 5], c.opponents, String, (opponents) => set({ opponents })) : null,
+          !t.sprint && (c.mode === 'circuit' || c.mode === 'timeattack') ? stepper('Laps', [1, 2, 3, 5], c.laps, String, (laps) => set({ laps })) : null,
+          c.mode === 'circuit' && !t.sprint ? stepper('Rivals', [1, 2, 3, 4, 5], c.opponents, String, (opponents) => set({ opponents })) : null,
           c.mode === 'circuit' || c.mode === 'touge' ? stepper('Difficulty', ['rookie', 'pro', 'legend'] as const, c.difficulty, (d) => DIFFICULTY[d], (difficulty) => set({ difficulty })) : null,
           stepper('Car', g.save.cars, g.save.car, (id) => CARS[id].name, (id) => { g.save.car = id; g.previewCar(id); g.persist(); g.sound('pick'); g.redraw(); }),
           h('button', { class: 'go', 'data-first': true, 'data-key': 'go', onclick: () => g.start(normalise(c)) }, isOpen(c.mode) ? 'Start driving' : 'Start race')),
         h('div', { class: 'brief' }, trackMap(c.track), h('h2', null, t.name), h('p', { class: 'lead' }, t.blurb),
-          h('dl', { class: 'facts' }, fact('Length', `${(shape.length / 1000).toFixed(2)} km`), fact('Best lap', formatTime(best)), c.mode === 'drift' ? fact('Best drift', drift ? drift.toLocaleString('en-US') : 'None yet') : fact('Climb', `${Math.round(shape.climb)} m`)),
+          h('dl', { class: 'facts' }, fact(t.sprint ? 'Run' : 'Length', t.sprint ? '402 m' : `${(shape.length / 1000).toFixed(2)} km`), fact(t.sprint ? 'Best run' : 'Best lap', formatTime(best)), c.mode === 'drift' ? fact('Best drift', drift ? drift.toLocaleString('en-US') : 'None yet') : fact('Climb', `${Math.round(shape.climb)} m`)),
           h('p', { class: 'hint' }, MODES[c.mode].text),
           ghost ? h('p', { class: 'hint' }, `Your ghost in this weather: ${formatTime(ghost.time)}, ${CARS[ghost.car].name}`) : null,
           c.mode === 'drift' ? h('p', { class: 'hint' }, `Gold ${t.driftTargets[0].toLocaleString('en-US')}, silver ${t.driftTargets[1].toLocaleString('en-US')}, bronze ${t.driftTargets[2].toLocaleString('en-US')}`) : null,
@@ -156,9 +164,9 @@ export function tracks(g: GameApi): Screen {
     el: h('section', { class: 'screen tracks' }, header(g, 'Track select', back),
       h('div', { class: 'track-list' }, TRACK_ORDER.map((id) => {
         const t = TRACKS[id];
-        return h('button', { class: 'track-row', 'data-first': g.save.race.track === id || undefined, onclick: () => { g.sound('pick'); g.save.race = normalise({ ...g.save.race, track: id, weather: t.defaultWeather, laps: t.laps, careerEvent: undefined }); g.persist(); g.go('setup'); } },
+        return h('button', { class: 'track-row', 'data-first': g.save.race.track === id || undefined, onclick: () => { g.sound('pick'); g.save.race = normalise({ ...g.save.race, ...onTrack(id), weather: t.defaultWeather, laps: t.laps, careerEvent: undefined }); g.persist(); g.go('setup'); } },
           trackMap(id, 15), h('div', null, h('h2', null, t.name), h('p', { class: 'place-name' }, t.place), h('p', null, t.blurb)),
-          h('dl', null, h('div', null, h('dt', null, 'Length'), h('dd', null, `${(mapShape(id).length / 1000).toFixed(2)} km`)), h('div', null, h('dt', null, 'Best lap'), h('dd', null, formatTime(g.save.records[recordKey(id, 'lap')])))));
+          h('dl', null, h('div', null, h('dt', null, t.sprint ? 'Run' : 'Length'), h('dd', null, t.sprint ? '402 m' : `${(mapShape(id).length / 1000).toFixed(2)} km`)), h('div', null, h('dt', null, t.sprint ? 'Best run' : 'Best lap'), h('dd', null, formatTime(g.save.records[recordKey(id, 'lap')])))));
       }))),
   };
 }
@@ -351,7 +359,7 @@ export function results(r: RaceResult, reward: Reward, o: ResultsView): Screen &
   const fresh = (name: string) => reward.records.includes(name), table = r.racers > 1 ? board(o.order, r.config.laps) : null;
   const facts = [
     mode === 'drift' ? fact('Best chain', Math.round(r.bestChain ?? 0).toLocaleString('en-US')) : !table || fresh('Battle time') ? fact('Time', formatTime(r.time), fresh('Battle time')) : null,
-    isFinite(r.bestLap) && mode !== 'drift' ? fact('Best lap', formatTime(r.bestLap), fresh('Best lap')) : null,
+    isFinite(r.bestLap) && mode !== 'drift' ? fact(TRACKS[r.config.track].sprint ? 'Run' : 'Best lap', formatTime(r.bestLap), fresh('Best lap')) : null,
     r.driftScore && mode !== 'drift' ? fact('Drift points', r.driftScore.toLocaleString('en-US')) : mode === 'drift' ? fact('Score', r.driftScore.toLocaleString('en-US'), fresh('Drift score')) : null,
   ];
 

@@ -35,7 +35,7 @@ export class PhysicsWorld {
     const verts = new Float32Array(n * 4 * 3), idx: number[] = [];
     for (let i = 0; i < n; i++) {
       const bottom = terrain ? path.py[i] - 2.5 : -0.6;
-      [[-edge, bottom], [-edge, path.py[i]], [edge, path.py[i]], [edge, bottom]].forEach(([lat, y], k) => {
+      [[-edge, bottom], [-edge, path.heightAt(i, -edge)], [edge, path.heightAt(i, edge)], [edge, bottom]].forEach(([lat, y], k) => {
         verts.set([path.px[i] - path.tz[i] * lat, y, path.pz[i] + path.tx[i] * lat], (i * 4 + k) * 3);
       });
       const a = i * 4, b = ((i + 1) % n) * 4;

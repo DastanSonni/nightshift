@@ -223,5 +223,6 @@ export class GarageScene {
     if (camera.fov !== fov) { camera.fov = fov; camera.updateProjectionMatrix(); }
     this.stage.setMirrorPlane(this.origin, this.up);
     this.stage.useMirror = true;
+    this.stage.wet = 1;
   }
 }

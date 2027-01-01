@@ -54,7 +54,9 @@ export class RaceManager {
   }
 
   get player(): Racer { return this.racers[0]; }
-  get totalDistance(): number { return this.path.length * this.config.laps; }
+  /** Metres from the line to the finish when the race is a sprint, not laps. */
+  get sprint(): number { return isOpen(this.config.mode) ? 0 : this.path.def.sprint ?? 0; }
+  get totalDistance(): number { return this.sprint || this.path.length * this.config.laps; }
 
   add(vehicle: Vehicle, name: string, personality: Personality | null): Racer {
     const racer: Racer = {
@@ -69,7 +71,8 @@ export class RaceManager {
   grid(playerSlot: number): void {
     let slot = 0;
     const place = (r: Racer, i: number) => {
-      const s = -(9 + i * 7.5), lat = this.racers.length === 1 ? 0 : (i % 2 ? 1 : -1) * Math.min(2.7, this.path.halfWidth * 0.42);
+      // Side by side on a drag strip, two by two behind each other anywhere else.
+      const s = this.sprint ? -2.6 : -(9 + i * 7.5), lat = this.sprint ? (i % 2 ? 1 : -1) * this.path.halfWidth * 0.5 : this.racers.length === 1 ? 0 : (i % 2 ? 1 : -1) * Math.min(2.7, this.path.halfWidth * 0.42);
       const p = { x: 0, y: 0, z: 0 };
       this.path.pointAt(s, lat, p);
       r.vehicle.physics.teleport(p.x, p.y + 0.03, p.z, this.path.headingAt(s));
@@ -115,6 +118,10 @@ export class RaceManager {
       r.offCourse += dt;
     }
 
+    if (this.sprint) {
+      if (r.lap === 1 && r.progress >= this.sprint) this.completeLap(r);
+      return;
+    }
     const cp = L / CHECKPOINTS;
     if (r.progress >= r.checkpoint * cp) {
       const mainLine = r.checkpoint % CHECKPOINTS === 0;
