@@ -333,7 +333,7 @@ legend { padding: 0; margin-bottom: 9px; color: var(--mute); }
 /* Laptops: a full set of results still fits, and on anything lower the buttons hold on to the bottom edge. */
 @media (max-height: 780px) {
   .results { gap: 11px; padding-block: 14px; } .detail { gap: 9px; } .board td { padding-block: 2px 1px; } .gain { gap: 6px; }
-  .results .actions { position: sticky; bottom: -14px; padding-block: 6px 14px; margin-bottom: -14px; background: linear-gradient(transparent, rgb(7 8 13 / 0.9) 30%); }
+  .results .actions { position: sticky; bottom: -14px; padding-block: 28px 14px; margin-bottom: -14px; background: linear-gradient(transparent, rgb(7 8 13 / 0.9) 30%); }
 }
 @media (max-width: 860px) {
   .menu-item .note { display: none; }
@@ -347,7 +347,7 @@ legend { padding: 0; margin-bottom: 9px; color: var(--mute); }
   .screen.main { background: linear-gradient(transparent, rgb(7 8 13 / 0.8) 45%); }
   .panel .go { position: sticky; bottom: 8px; z-index: 1; box-shadow: 0 0 0 8px rgb(7 8 13 / 0.9); }
   .results { justify-content: flex-start; overflow-y: auto; padding-bottom: 0; background: linear-gradient(transparent, rgb(7 8 13 / 0.88) 32%); } .results > * { flex: none; } .verdict { margin-top: auto; }
-  .results .actions { position: sticky; bottom: 0; display: grid; grid-template-columns: 1fr 1fr; gap: 10px; padding: 10px 0 14px; background: rgb(7 8 13 / 0.94); } .results .actions > * { padding-inline: 8px; }
+  .results .actions { position: sticky; bottom: 0; display: grid; grid-template-columns: 1fr 1fr; gap: 10px; padding: 28px 0 14px; background: rgb(7 8 13 / 0.94); } .results .actions > * { padding-inline: 8px; }
   .board .lap { display: none; }
   .cars::before, .garage::before { content: ''; position: absolute; inset: 0 0 auto; height: 110px; background: linear-gradient(rgb(7 8 13 / 0.85), transparent); pointer-events: none; } .cars .bar, .garage .bar { position: relative; }
 }
@@ -361,7 +361,7 @@ legend { padding: 0; margin-bottom: 9px; color: var(--mute); }
   /* Results on a phone held sideways: two columns, and the buttons stay in view while the rest scrolls. */
   .results { display: grid; grid-template-columns: 1.15fr 1fr; align-content: space-between; justify-content: stretch; gap: 6px 34px; padding-bottom: 0; background: rgb(7 8 13 / 0.84); } .results > * { width: auto; } .verdict, .results .actions { grid-column: 1 / -1; }
   .verdict { display: flex; align-items: baseline; gap: 20px; } .verdict h1 { font-size: 1.45rem; } .verdict p { margin: 0; font-size: 1rem; } .board td { padding: 1px 8px 0; } .board td:is(.pos, .who, .gap) { font-size: 1.15rem; } .detail, .gain { align-content: start; gap: 8px; } .results .facts { gap: 4px 24px; } .results .facts dd { font-size: 1.3rem; } .reward { gap: 4px 22px; } .reward dd { font-size: 1.45rem; } .notes { font-size: 0.92rem; } .counts { gap: 6px 24px; } .ladder { gap: 4px 18px; } .ladder b { font-size: 1.1rem; }
-  .verdict { margin-top: 0; } .results .actions { display: flex; bottom: 0; margin: 0; padding: 6px 0 10px; background: rgb(7 8 13 / 0.92); } .results .actions :is(.go, .plain) { padding: 11px 22px 10px; font-size: 1.25rem; }
+  .verdict { margin-top: 0; } .results .actions { display: flex; bottom: 0; margin: 0; padding: 6px 0 10px; background: rgb(7 8 13 / 0.92); } .results .icon-button::after { display: none; } .results .actions :is(.go, .plain) { padding: 11px 22px 10px; font-size: 1.25rem; }
   .step { min-height: 42px; }
   .pause { gap: 14px; } .pause h1 { font-size: 1.7rem; }
   .replay-bar { gap: 8px; } .replay-bar .icon-button { width: 42px; height: 42px; } .replay-bar .icon-button::after { display: none; }
