@@ -263,8 +263,10 @@ export class VehicleModel {
     if (this.def.stripped) this.buildStripKit(body, options.shadows);
     if (options.interior) {
       const room = sedanInterior(body);
-      this.add(this.chassis, room.dark, interiorMat, false);
-      this.add(this.chassis, room.seats, this.mat(new MeshStandardMaterial({ color: d.seat, roughness: 0.75, side: DoubleSide })), false);
+      // The cabin dents with the doors, or the metal would be pushed in past it.
+      room.dark.name = room.seats.name = 'cabin';
+      this.add(this.chassis, room.dark, interiorMat, false, true);
+      this.add(this.chassis, room.seats, this.mat(new MeshStandardMaterial({ color: d.seat, roughness: 0.75, side: DoubleSide })), false, true);
       this.add(this.chassis, room.dials, this.mat(new MeshBasicMaterial({ color: new Color(0xff9a3c).multiplyScalar(1.6) })), false);
       this.add(this.steeringWheel, steeringWheelGeometry(), trim, false);
       this.steeringWheel.position.copy(room.wheel);
@@ -578,8 +580,8 @@ export class VehicleModel {
         for (let i = 0; i < p.count; i++) {
           const x = p.getX(i), y = p.getY(i), z = p.getZ(i), dist = Math.hypot(x - c.x, (y - c.y) * 0.8, z - c.z);
           if (dist > radius) continue;
-          const f = smoothstep(radius, 0, dist), n = 0.65 + 0.5 * noise2(x * 9 + this.dentCount, z * 9 + y * 7), k = depth * f * n;
-          // Metal can only fold so far before it would pass through the engine.
+          const f = smoothstep(radius, 0, dist), n = 0.65 + 0.5 * (g.name === 'cabin' ? 1 : noise2(x * 9 + this.dentCount, z * 9 + y * 7)), k = depth * f * n;
+          // The cabin gives way as far as the deepest crease, so that none reaches it. Metal can only fold so far before it would pass through the engine.
           const spent = d ? d.getX(i) : 0, room = 1 - clamp01(spent * 0.75);
           p.setXYZ(i, x + inward.x * k * room, y - k * 0.12 * room, z + inward.z * k * room);
           d?.setX(i, Math.min(1.3, spent + f * (0.25 + depth * 4)));

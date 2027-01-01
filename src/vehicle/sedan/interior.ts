@@ -2,6 +2,9 @@ import { BoxGeometry, BufferGeometry, CapsuleGeometry, SphereGeometry, TorusGeom
 import { clean, merge, place } from '../geometry';
 import type { SedanBody } from './SedanBody';
 
+/** Least gap between a door card and the metal, m. */
+const CLEARANCE = 0.08;
+
 /** A cushion: a box with every edge blown round. */
 const pad = (x: number, y: number, z: number, k = 0.35): BufferGeometry => {
   const g = clean(new SphereGeometry(0.5, 20, 14)), p = g.getAttribute('position'), sq = (v: number) => Math.sign(v) * Math.abs(v * 2) ** k * 0.5;
@@ -16,7 +19,13 @@ export function sedanInterior(body: SedanBody): { dark: BufferGeometry; seats: B
   // Dashboard: a long roll with a hood over the dials and a console running back.
   dark.push(place(pad(inner * 1.88, 0.2, 0.62, 0.45), 0, belt - 0.12, dash - 0.02), place(pad(0.44, 0.12, 0.24, 0.6), -W * 0.38, belt - 0.015, dash + 0.12));
   dark.push(place(new BoxGeometry(inner * 1.9, 0.03, rear - z0 + 0.35), 0, belt - 0.6, (z0 + rear) / 2 + 0.1), place(pad(0.24, 0.3, 1.15, 0.3), 0, belt - 0.45, dash + 0.62));
-  for (const e of [-1, 1]) dark.push(place(pad(0.07, 0.4, rear - from + 0.1, 0.3), e * (inner + 0.02), belt - 0.24, (from + rear) / 2 + 0.05));
+  // Door cards: they keep clear of the metal where a door is hollow, in pieces small enough to follow a dent.
+  for (const e of [-1, 1]) {
+    const card = place(clean(new BoxGeometry(0.07, 0.4, rear - from + 0.1, 1, 6, 28)), e * (inner + 0.02), belt - 0.24, (from + rear) / 2 + 0.05), at = card.getAttribute('position');
+    for (let i = 0; i < at.count; i++) at.setX(i, at.getX(i) - e * Math.max(0, inner + 0.055 + CLEARANCE - s.cast('side', at.getZ(i), at.getY(i)).x));
+    card.computeVertexNormals();
+    dark.push(card);
+  }
   dark.push(place(pad(inner * 1.7, 0.04, 0.4, 0.4), 0, belt + 0.01, rear + 0.24));
   // Under a low roof everyone sits closer to the floor.
   const sit = belt - Math.max(0, 0.47 - (d.cabin.roof[3][1] - belt));
