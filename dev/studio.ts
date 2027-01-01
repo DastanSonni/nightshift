@@ -20,11 +20,14 @@ const POSES: Record<string, [Vector3, Vector3, number]> = {
   high: [new Vector3(-3.4, 3.2, -4.6), new Vector3(0, 0.5, 0), 36], face: [new Vector3(1.5, 0.95, -3.9), new Vector3(0.25, 0.6, -1.6), 30], tail: [new Vector3(1.5, 1, 3.9), new Vector3(0.25, 0.65, 1.6), 30],
   wheel: [new Vector3(2.7, 0.7, -2.4), new Vector3(0.8, 0.45, -1.1), 30], cabin: [new Vector3(2.4, 1.7, -0.6), new Vector3(0, 0.9, 0.1), 40], low: [new Vector3(-3, 0.35, -4.2), new Vector3(0, 0.6, 0), 40],
 };
+// A close-up of one place: &at=camera x,y,z,target x,y,z,lens&views=at
+if (q.get('at')) { const [a, b, c, d, e, f, lens] = q.get('at')!.split(',').map(Number); POSES.at = [new Vector3(a, b, c), new Vector3(d, e, f), lens]; }
 r.setScissorTest(true);
 const t0 = performance.now(), scenes = ids.map((id) => {
   const s = new Scene(), v = defaultVisual(id);
   if (q.get('body')) v.body = q.get('body')!;
   if (q.get('tint')) v.tint = Number(q.get('tint'));
+  for (const k of ['spoiler', 'exhaust', 'rearBumper', 'frontBumper'] as const) if (q.get(k)) v[k] = Number(q.get(k));
   s.background = new Color(bg);
   s.environment = stage.environment('garage');
   const sun = new DirectionalLight(0xffffff, 2.4);

@@ -47,6 +47,7 @@ export class SedanBody {
     this.lamp(soup, bins, d.head, 'front');
     this.lamp(soup, bins, d.tailLamp, 'rear');
     for (const v of d.intakes ?? []) this.intake(soup, bins, v);
+    if (!this.plain) for (const v of d.bonnetVents ?? []) this.bonnetVent(soup, bins, v);
     this.panels(bins);
     this.fittings(bins);
     this.parts = {
@@ -86,6 +87,16 @@ export class SedanBody {
     g.setAttribute('normal', new BufferAttribute(new Float32Array(nor), 3));
     g.setIndex(idx);
     return this.outward(g);
+  }
+
+  /** A shut line. Its normals point across it instead of up, so that the shader can keep it from getting thinner than a pixel. */
+  private seam(view: View, pts: Pt[]): BufferGeometry {
+    const g = this.ribbon(view, pts, 0.0065), p = g.getAttribute('position'), n = g.getAttribute('normal'), a = new Vector3(), b = new Vector3();
+    for (let i = 0; i < p.count; i += 2) {
+      b.fromBufferAttribute(p, i + 1).sub(a.fromBufferAttribute(p, i)).normalize();
+      n.setXYZ(i, -b.x, -b.y, -b.z); n.setXYZ(i + 1, b.x, b.y, b.z);
+    }
+    return g;
   }
 
   /** Wind every triangle to agree with its normals. */
@@ -146,7 +157,7 @@ export class SedanBody {
   /** The recess behind an opening: its floor, pushed in, and the walls back to the surface. */
   private cavity(s: Soup, dir: Vector3, depth: number, mirror: boolean): BufferGeometry {
     const shift = (x: number) => (mirror && x < 0 ? -dir.x : dir.x) * depth, pos: number[] = [], idx: number[] = [], ends = new Map<string, [number, number]>();
-    const put = (i: number, k: number) => pos.push(s.p[i * 3] + shift(s.p[i * 3]) * k, s.p[i * 3 + 1], s.p[i * 3 + 2] + dir.z * depth * k) / 3 - 1;
+    const put = (i: number, k: number) => pos.push(s.p[i * 3] + shift(s.p[i * 3]) * k, s.p[i * 3 + 1] + dir.y * depth * k, s.p[i * 3 + 2] + dir.z * depth * k) / 3 - 1;
     const floor = new Map<number, number>(), at = (i: number) => { let k = floor.get(i); if (k === undefined) floor.set(i, (k = put(i, 1))); return k; };
     for (let i = 0; i < s.idx.length; i += 3) {
       const t = [s.idx[i], s.idx[i + 1], s.idx[i + 2]];
@@ -255,6 +266,18 @@ export class SedanBody {
     }
   }
 
+  /** An opening in the bonnet or engine cover; the wide ones have blades across them. */
+  private bonnetVent(soup: Soup, bins: Bins, shape: Corner[]): void {
+    const s = this.surface, poly = outline(shape), din = inside(poly), xs = poly.map((p) => p[0]), zs = poly.map((p) => p[1]);
+    const x0 = Math.min(...xs), x1 = Math.max(...xs), z0 = Math.min(...zs), z1 = Math.max(...zs);
+    bins.cavity.push(this.cavity(this.take(soup, (x, y, z) => (y > s.topY(z) - 0.16 ? din(Math.abs(x), z) : 1)), SedanSurface.direction('top'), 0.045, false));
+    bins.gloss.push(...both(this.ribbon('top', poly, 0.012, 0.001, 0.003, 0, true)));
+    for (let z = z0 + 0.045; z < z1 - 0.025; z += 0.045) {
+      const run = Array.from({ length: 25 }, (_, i) => [lerp(x0, x1, i / 24), z] as Pt).filter(([x]) => din(x, z) < 0.002);
+      if (z1 - z0 > 0.12 && run.length > 3) bins.gloss.push(...both(this.ribbon('top', run, 0.016, 0, 0.004, 0.012)));
+    }
+  }
+
   private lamp(soup: Soup, bins: Bins, l: Lamp, end: 'front' | 'rear'): void {
     const view: View = { from: end, angle: l.angle }, poly = outline(l.shape, 0.015), dir = SedanSurface.direction(view), s = this.surface, front = end === 'front', depth = front ? 0.07 : 0.045;
     const inner = this.take(soup, this.region(view, end, poly, true)), lit = front ? bins.head : bins.tail;
@@ -279,7 +302,7 @@ export class SedanBody {
 
   private panels(bins: Bins): void {
     if (this.plain) { this.lightBars(bins); return; }
-    const s = this.surface, { d } = this, L = s.L, line = (view: View, pts: Pt[], pair = true, width = 0.0065) => bins.seams.push(...(pair ? both(this.ribbon(view, through(pts, 6), width)) : [this.ribbon(view, through(pts, 6), width)]));
+    const s = this.surface, { d } = this, L = s.L, line = (view: View, pts: Pt[], pair = true) => bins.seams.push(...(pair ? both(this.seam(view, through(pts, 6))) : [this.seam(view, through(pts, 6))]));
     const w = d.windows, zb = w.pillar * L, sill = Math.max(d.sill[1][1] + 0.115, 0.27), belt = (z: number) => s.beltY(z) + 0.006, r = s.archR + 0.035;
     // Doors: the front one runs from the wing to the middle pillar, the rear one wraps round the back wheel.
     const coupe = d.doors === 2, front = w.from * L + 0.06, foot = Math.max(s.zf + r + 0.07, coupe ? front - 0.16 : -9), rear = lerp(zb, w.to * L, 0.8), wheelY = this.dims.wheelRadius;
@@ -296,23 +319,32 @@ export class SedanBody {
     for (let i = 0; i <= 8; i++) { const a = lerp(Math.PI * 1.03, Math.PI * 0.66, i / 8); round.push([s.zr + Math.cos(a) * r, wheelY + Math.sin(a) * r]); }
     if (!coupe) line('side', [[s.zr - r - 0.1, sill], [s.zr - r - 0.02, sill + 0.05], ...round, [rear, belt(rear)]]);
     // Filler cap, drawn like everything else.
-    line('side', ellipse(s.zr + 0.18, s.creaseY(s.zr) - 0.05, 0.075, 0.062, 26).concat([[s.zr + 0.255, s.creaseY(s.zr) - 0.05]]), false, 0.004);
+    // High enough to clear the rolled lip of the arch.
+    const capZ = 0.24, capY = Math.max(s.creaseY(s.zr) - 0.05, wheelY + this.d.arch.lift + Math.sqrt((s.archR + 0.115) ** 2 - capZ ** 2));
+    line('side', ellipse(s.zr + capZ, capY, 0.075, 0.062, 26).concat([[s.zr + capZ + 0.075, capY]]), false);
     // Bonnet and boot.
     const cowl = d.cabin.roof[1][0] * L - 0.03, h = d.hoodLine, tip = -L / 2 + h.end;
-    line('top', [[h.back, cowl], [lerp(h.back, h.front, 0.4), lerp(cowl, tip, 0.45)], [h.front, tip + 0.16], [h.front * 0.86, tip + 0.045], [h.front * 0.5, tip + 0.006], [0, tip]]);
+    // Where the line meets a headlamp, the edge of the lamp takes its place.
+    const headlamp = this.region({ from: 'front', angle: d.head.angle }, 'front', outline(d.head.shape, 0.03), true);
+    let part: Pt[] = [];
+    const draw = () => { if (part.length > 1) bins.seams.push(...both(this.seam('top', part))); part = []; };
+    for (const q of through([[h.back, cowl], [lerp(h.back, h.front, 0.4), lerp(cowl, tip, 0.45)], [h.front, tip + 0.16], [h.front * 0.86, tip + 0.045], [h.front * 0.5, tip + 0.006], [0, tip]], 24)) {
+      const at = s.cast('top', q[0], q[1]);
+      if (headlamp(at.x, at.y, at.z) > 0.004) part.push(q); else draw();
+    }
+    draw();
     const deck = d.cabin.roof[d.cabin.roof.length - 2][0] * L + 0.02, back = L / 2 - 0.1, bw = d.hoodLine.back * 0.97;
     // The boot line stops short of the lamps.
     const lit = this.region({ from: 'rear', angle: d.tailLamp.angle }, 'rear', outline(d.tailLamp.shape, 0.03), true), p = new Vector3();
     let run = through([[bw, deck], [bw * 1.02, lerp(deck, back, 0.5)], [bw * 0.99, back - 0.05]], 6);
     const stop = run.findIndex(([x, z]) => lit(...p.copy(s.cast('top', x, z)).toArray()) < 0.012);
     if (stop > 1) run = run.slice(0, stop);
-    bins.seams.push(...both(this.ribbon('top', run, 0.0065)));
+    bins.seams.push(...both(this.seam('top', run)));
     const lamp = Math.min(...d.tailLamp.shape.map((c) => c[1])), cut = lamp - 0.015;
-    line('rear', [[-bw * 0.92, cut + 0.02], [-bw * 0.8, cut], [0, cut], [bw * 0.8, cut], [bw * 0.92, cut + 0.02]], false);
+    line('rear', [[-bw * 0.92, cut], [0, cut], [bw * 0.92, cut]], false);
     this.lightBars(bins);
     for (const [bar, end] of [[d.noseBar, 'front'], [d.tailBar, 'rear']] as const) if (bar) bins.gloss.push(this.ribbon(end, through(bar.line), bar.width * 3, 0.002));
     for (const v of d.vents ?? []) bins.gloss.push(...both(this.skin('side', outline(v.map(([z, y, k]) => [z * L, y, k] as Corner)), 0.002)));
-    for (const v of d.bonnetVents ?? []) bins.gloss.push(...both(this.skin('top', outline(v), 0.003)));
     // Black sill under the doors.
     bins.trim.push(...both(this.ribbon('side', Array.from({ length: 12 }, (_, i) => [lerp(s.zf + s.archR + 0.03, s.zr - s.archR - 0.03, i / 11), d.sill[1][1] + 0.045] as Pt), 0.055, 0.004, 0.006)));
   }
@@ -341,7 +373,10 @@ export class SedanBody {
     for (const z of [w.pillar * L - 0.17, ...(d.doors ? [] : [lerp(w.pillar * L, w.to * L, 0.8) - 0.15])]) {
       const y = s.creaseY(z) + 0.002, p = s.cast('side', z, y);
       bins.chrome.push(...both(place(new CapsuleGeometry(0.0105, 0.15, 4, 10).rotateX(Math.PI / 2), p.x + 0.012, p.y, p.z)));
-      bins.seams.push(...both(this.skin('side', ellipse(z, y - 0.004, 0.06, 0.02, 20), 0.0015)));
+      const hollow = this.skin('side', ellipse(z, y - 0.004, 0.06, 0.02, 20), 0.0015);
+      // An area, not a line: nothing for the shader to widen.
+      (hollow.getAttribute('normal').array as Float32Array).fill(0);
+      bins.seams.push(...both(hollow));
     }
     // Plate, reversing lamps, badge.
     const py = d.plateY, p = s.cast('rear', 0, py);
@@ -402,6 +437,12 @@ export class SedanBody {
   /** Trailing face of the rear bumper at a height. */
   tailZ(x: number, y: number): number { return this.surface.cast('rear', x, y).z; }
 
+  /** The dark cut-out in the rear bumper that a tailpipe comes through. */
+  port(x: number, y: number, r: number): BufferGeometry {
+    const poly = ellipse(x, y, r, r, 30);
+    return merge([this.skin('rear', poly, 0.004), this.ribbon('rear', poly, 0.009, 0.004, 0.004, 0, true)]);
+  }
+
   /**
    * Boot spoilers drawn for the sedans: a lip that grows out of the panel, a low bridge whose ends curve down
    * into the boot, and a taller race wing.
@@ -429,12 +470,15 @@ export class SedanBody {
     const deck = (x: number, z: number) => s.cast('top', x, z).y;
     if (kind === 1) {
       const z = L / 2 - 0.115 - this.d.tail.sweep * 0.1;
-      list.push(blade(row(28, (u) => { const x = u * half * 0.97, zz = z - this.d.tail.sweep * 0.8 * u * u * u * u; return [x, deck(x, zz) + 0.018 - 0.02 * u ** 8, zz]; }), 0.17, 0.05, 0.22));
+      list.push(blade(row(28, (u) => { const x = u * half * 0.97, zz = z - this.d.tail.sweep * 0.8 * u * u * u * u; return [x, deck(x, zz) + 0.008 - 0.014 * u ** 8, zz]; }), 0.17, 0.05, 0.22));
       return { paint: merge(list), dark: null };
     }
     if (kind === 2) {
-      const z = L / 2 - 0.2, foot = half * 0.9, y = deck(0, z) + 0.135;
-      list.push(blade(row(44, (u) => { const k = Math.min(1, Math.max(0, (Math.abs(u) - 0.8) / 0.2)), x = Math.sign(u) * (Math.min(Math.abs(u), 0.8) / 0.8 * (foot - 0.07) + 0.075 * Math.sin((k * Math.PI) / 2)); return [x, lerp(y, deck(x, z) - 0.015, 1 - Math.cos((k * Math.PI) / 2)) - 0.012 * u * u, z - 0.03 * u * u]; }), 0.19, 0.034, 0.1));
+      // The feet stand on the flat of the boot: further out it rolls down into the lamps.
+      const z = L / 2 - 0.27, chord = 0.19, y = deck(0, z) + 0.135, low = (x: number) => Math.min(deck(x, z - chord / 2), deck(x, z + chord / 2));
+      let foot = half * 0.9;
+      while (foot > 0.4 && low(foot + 0.03) < deck(0, z) - 0.07) foot -= 0.01;
+      list.push(blade(row(44, (u) => { const k = Math.min(1, Math.max(0, (Math.abs(u) - 0.8) / 0.2)), x = Math.sign(u) * (Math.min(Math.abs(u), 0.8) / 0.8 * (foot - 0.07) + 0.075 * Math.sin((k * Math.PI) / 2)); return [x, lerp(y, low(x) - 0.015, 1 - Math.cos((k * Math.PI) / 2)) - 0.012 * u * u, z - 0.03 * u * u]; }), chord, 0.034, 0.1));
       list.push(place(new CapsuleGeometry(0.014, 0.1, 4, 8).scale(0.8, 1, 4), 0, (y + deck(0, z)) / 2, z));
       return { paint: merge(list), dark: null };
     }

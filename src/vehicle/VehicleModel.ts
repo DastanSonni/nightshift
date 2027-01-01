@@ -33,7 +33,34 @@ const discMat = new MeshStandardMaterial({ color: 0x8d9096, roughness: 0.38, met
 const shadeMat = new MeshBasicMaterial();
 const simpleDark = new MeshStandardMaterial({ color: 0x0b0d11, roughness: 0.35, side: DoubleSide }), simpleRim = new MeshStandardMaterial({ color: 0x8d949d, roughness: 0.4, metalness: 0.6 });
 const wellMat = new MeshBasicMaterial({ color: 0x020203, side: DoubleSide });
-const seamMat = new MeshBasicMaterial({ color: 0x0a0a0e, polygonOffset: true, polygonOffsetFactor: -1, polygonOffsetUnits: -2 });
+/** Size of the picture being drawn, px. */
+const picture = { value: new Vector2(1, 1) };
+/**
+ * The panels are flat triangles a few centimetres wide, and where the body is hollow they stand up to a centimetre proud of
+ * the true surface that lines are laid on. Drawing those lines a little nearer, along the line of sight, keeps them in view.
+ */
+const NEARER = 'mvPosition.xyz *= 1. - min(.02 / length(mvPosition.xyz), .2);\ngl_Position = projectionMatrix * mvPosition;';
+const onPanel = <T extends Material>(m: T): T => {
+  m.onBeforeCompile = (s) => { s.vertexShader = s.vertexShader.replace('#include <project_vertex>', `#include <project_vertex>\n${NEARER}`); };
+  return m;
+};
+/** Shut lines. One thinner than a pixel would break up into dashes, so it stays a pixel wide and turns fainter instead. */
+const seamMat = new MeshBasicMaterial({ color: 0x0a0a0e, transparent: true, depthWrite: false });
+seamMat.onBeforeCompile = (s) => {
+  s.uniforms.uPicture = picture;
+  s.vertexShader = s.vertexShader.replace('#include <common>', '#include <common>\nuniform vec2 uPicture; varying float vInk;')
+    .replace('#include <project_vertex>', `#include <project_vertex>
+      ${NEARER}
+      vInk = 1.;
+      vec4 mid = projectionMatrix * (mvPosition - vec4(mat3(modelViewMatrix) * normal * .00325, 0.));
+      vec2 across = (gl_Position.xy / gl_Position.w - mid.xy / mid.w) * uPicture * .5;
+      float half_ = length(across);
+      if (dot(normal, normal) > .5 && half_ > 1e-5 && half_ < .75) {
+        gl_Position.xy += across * (.75 / half_ - 1.) / (uPicture * .5) * gl_Position.w;
+        vInk = pow(half_ / .75, .6);
+      }`);
+  s.fragmentShader = s.fragmentShader.replace('#include <common>', '#include <common>\nvarying float vInk;').replace('#include <color_fragment>', '#include <color_fragment>\ndiffuseColor.a *= vInk;');
+};
 const interiorMat = new MeshStandardMaterial({ color: 0x15161b, roughness: 0.85, side: DoubleSide });
 const glossMat = new MeshPhysicalMaterial({ color: 0x07080a, roughness: 0.16, clearcoat: 0.6, side: DoubleSide });
 const cavityMat = new MeshStandardMaterial({ color: 0x08090b, roughness: 1, metalness: 0, envMapIntensity: 0.3, side: DoubleSide });
@@ -117,6 +144,7 @@ interface Kit {
   eye: Vector3; hood: Vector3;
   spoiler(kind: number): { paint: BufferGeometry; dark: BufferGeometry | null };
   tailZ(x: number, y: number): number;
+  port(x: number, y: number, r: number): BufferGeometry;
   axleZ(front: boolean): number;
   lip(axis: 'front' | 'rear', y: number, halfWidth: number, out: number, thick: number, inset?: number): BufferGeometry;
 }
@@ -138,6 +166,8 @@ export class VehicleModel {
   private far: boolean | null = null;
   private readonly loose: { obj: Group; zone: 'front' | 'rear'; seed: number }[] = [];
   private readonly dentable: BufferGeometry[] = [];
+  /** Its normals say which way a line is wide, so a dent must not work them out again. */
+  private seams: BufferGeometry | null = null;
   private readonly flames: Mesh[] = [];
   private readonly tail: MeshStandardMaterial;
   private readonly head: MeshStandardMaterial;
@@ -209,14 +239,15 @@ export class VehicleModel {
     this.add(this.chassis, copy(parts.head), this.head, false, true);
     this.add(this.chassis, copy(parts.tail), this.tail, false, true);
     this.add(this.chassis, copy(parts.reverse), this.reverse, false, true);
-    this.add(this.chassis, copy(parts.seams), seamMat, false, true);
+    const seams = this.add(this.chassis, (this.seams = copy(parts.seams)), seamMat, false, true);
+    seams.onBeforeRender = (r) => { const t = r.getRenderTarget(); if (t) picture.value.set(t.width, t.height); else r.getDrawingBufferSize(picture.value); };
     this.add(this.chassis, copy(parts.gloss), glossMat, false, true);
     this.add(this.chassis, copy(parts.chrome), chrome, false, true);
-    if (parts.stripes) this.add(this.chassis, copy(parts.stripes), this.mat(new MeshStandardMaterial({ color: 0xf1efe8, roughness: 0.3 })), false, true);
+    if (parts.stripes) this.add(this.chassis, copy(parts.stripes), this.mat(onPanel(new MeshStandardMaterial({ color: 0xf1efe8, roughness: 0.3 }))), false, true);
     this.add(this.chassis, copy(parts.plate), this.mat(new MeshStandardMaterial({ color: 0xe8e6da, emissive: 0xb9c4c0, emissiveIntensity: 0.25, roughness: 0.5 })), false, true);
     const cowl = d.cabin.roof[1][0] * L, belt = body.surface.beltY(0), roofY = d.cabin.roof[3][1];
     const kit: Kit = {
-      paint, chinY: body.chinY, rearChinY: body.rearChinY, axleZ: (f) => body.axleZ(f), lip: (...a) => body.lip(...a), spoiler: (k) => body.spoiler(k), tailZ: (x, y) => body.tailZ(x, y),
+      paint, chinY: body.chinY, rearChinY: body.rearChinY, axleZ: (f) => body.axleZ(f), lip: (...a) => body.lip(...a), spoiler: (k) => body.spoiler(k), tailZ: (x, y) => body.tailZ(x, y), port: (...a) => body.port(...a),
       eye: new Vector3(-W * 0.38, roofY - 0.21, d.windows.from * L + 0.62), hood: new Vector3(0, belt + 0.2, cowl - 0.05),
     };
     this.add(this.chassis, copy(parts.trim), trim, false, true);
@@ -386,9 +417,10 @@ export class VehicleModel {
       for (let i = -3; i <= 3; i++) dark.push(place(new BoxGeometry(0.012, 0.12, 0.34), i * W * 0.2, y - 0.02, L / 2 - 0.02, 0.12));
     }
     const tips: [number, number][] = ([[[0.52, 0.045]], [[-0.52, 0.045], [0.52, 0.045]], [[-0.6, 0.038], [-0.48, 0.038], [0.48, 0.038], [0.6, 0.038]], [[0.5, 0.075]]] as [number, number][][])[v.exhaust];
-    const pipes: BufferGeometry[] = [], inner: BufferGeometry[] = [];
+    const pipes: BufferGeometry[] = [], inner: BufferGeometry[] = [], ports: BufferGeometry[] = [];
     for (const [fx, r] of tips) {
-      const x = fx * W, py = y + 0.055 + (v.exhaust === 3 ? 0.015 : 0), z = b.tailZ(x, py + 0.05) - 0.05;
+      const x = fx * W, port = r * 1.28, py = y + port + 0.02, z = b.tailZ(x, py) - 0.05;
+      ports.push(b.port(x, py, port));
       pipes.push(place(new CylinderGeometry(r, r * 0.94, 0.2, 22, 1, true), x, py, z, Math.PI / 2));
       pipes.push(place(new TorusGeometry(r * 0.96, r * 0.1, 8, 24), x, py, z + 0.1));
       inner.push(place(new CylinderGeometry(r * 0.9, r * 0.9, 0.01, 18), x, py, z + 0.05, Math.PI / 2));
@@ -396,6 +428,7 @@ export class VehicleModel {
     }
     this.add(kit, merge(pipes), chrome, false);
     this.add(kit, merge(inner), pipeInner, false);
+    this.add(kit, merge(ports), glossMat, false, true);
     if (dark.length) this.add(kit, merge(dark), trim, false, true);
     this.chassis.add(kit);
     this.loose.push({ obj: kit, zone: 'rear', seed: 2 });
@@ -428,17 +461,19 @@ export class VehicleModel {
       red.push(place(new CylinderGeometry(0.047, 0.047, 0.006, 20), x, y + 0.285, z - 0.186, Math.PI / 2 - 0.25));
     }
     // Parachute in its bag, hung on the tail, and the release cable.
-    const ty = body.rearChinY + 0.33, tz = body.tailZ(0.38, ty);
-    red.push(place(new CapsuleGeometry(0.085, 0.13, 6, 16), 0.42, ty, tz + 0.13, Math.PI / 2));
-    dark.push(place(new BoxGeometry(0.2, 0.2, 0.03), 0.42, ty, tz + 0.02), place(new TorusGeometry(0.087, 0.008, 6, 20), 0.42, ty, tz + 0.11), place(new TorusGeometry(0.087, 0.008, 6, 20), 0.42, ty, tz + 0.18));
-    // Wheelie bars: two long struts with a small wheel each.
-    const back = L / 2, low = 0.17;
+    // Outboard of the plate and under the lamp, so that it hides neither.
+    const tx = 0.62, ty = 0.61, tz = body.tailZ(tx, ty);
+    red.push(place(new CapsuleGeometry(0.068, 0.1, 6, 16), tx, ty, tz + 0.1, Math.PI / 2));
+    dark.push(place(new BoxGeometry(0.16, 0.16, 0.06), tx, ty, tz), place(new TorusGeometry(0.07, 0.007, 6, 20), tx, ty, tz + 0.08), place(new TorusGeometry(0.07, 0.007, 6, 20), tx, ty, tz + 0.135));
+    // Wheelie bars: two long struts each side, meeting at the axle that carries the small wheels.
+    const back = L / 2, low = 0.12;
     for (const s of [-1, 1]) {
       const strut = (y0: number, y1: number) => { const len = Math.hypot(0.95, y1 - y0); return place(new CylinderGeometry(0.014, 0.014, len, 10), s * 0.27, (y0 + y1) / 2, back + 0.225, Math.PI / 2 + Math.atan2(y0 - y1, 0.95)); };
-      metal.push(strut(0.27, low), strut(0.42, low + 0.015));
-      dark.push(place(new CylinderGeometry(0.06, 0.06, 0.035, 20), s * 0.27, 0.075 + 0.045, back + 0.71, 0, 0, Math.PI / 2));
+      metal.push(strut(0.27, low), strut(0.42, low));
+      dark.push(place(new CylinderGeometry(0.06, 0.06, 0.035, 20), s * 0.305, low, back + 0.7, 0, 0, Math.PI / 2));
+      metal.push(place(new CylinderGeometry(0.026, 0.026, 0.045, 16), s * 0.305, low, back + 0.7, 0, 0, Math.PI / 2));
     }
-    metal.push(place(new CylinderGeometry(0.012, 0.012, 0.54, 10), 0, low, back + 0.66, 0, 0, Math.PI / 2));
+    metal.push(place(new CylinderGeometry(0.012, 0.012, 0.66, 10), 0, low, back + 0.7, 0, 0, Math.PI / 2));
     this.add(this.chassis, merge(metal), chrome, shadows);
     this.add(this.chassis, merge(dark), trim, shadows);
     this.add(this.chassis, merge(red), this.mat(new MeshStandardMaterial({ color: 0xb3161c, roughness: 0.6 })), shadows);
@@ -546,7 +581,7 @@ export class VehicleModel {
         if (touched) {
           p.needsUpdate = true;
           if (d) d.needsUpdate = true;
-          g.computeVertexNormals();
+          if (g !== this.seams) g.computeVertexNormals();
         }
       }
     }
