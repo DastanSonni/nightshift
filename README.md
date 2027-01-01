@@ -1,19 +1,27 @@
 # NIGHTSHIFT
 
-A 3D street racing game that runs in the browser. Twelve tracks, ten cars, one long night.
+A 3D street racing game that runs in the browser. Twelve tracks, ten cars with their own physics and engine sound, and drifting you hold on the gas.
 
-**[Play it in your browser](https://dastansonni.github.io/nightshift/)**
+**[Play it in your browser](https://dastansonni.github.io/nightshift/)** · [По-русски](#по-русски)
 
-![Tokyo Night in the rain](docs/tokyo.jpg)
+![Side by side through Tokyo Night in the rain](docs/tokyo.jpg)
 
-| | |
-|---|---|
-| ![Main menu](docs/menu.jpg) | ![Mountain Touge](docs/touge.jpg) |
-| ![Drifting in the Industrial District](docs/drift.jpg) | ![Race results](docs/results.jpg) |
-| ![Garage](docs/garage.jpg) | ![Spa-Francorchamps at dusk](docs/spa.jpg) |
-| ![Momiji Touge before sunrise](docs/momiji.jpg) | ![Tokyo Night Circuit](docs/bayfront.jpg) |
+## The tracks
 
-Every car, building, texture, sound and piece of music is generated in code. The only files loaded are two open-source fonts. The outline of Spa-Francorchamps comes from [bacinger/f1-circuits](https://github.com/bacinger/f1-circuits) ([MIT](THIRD_PARTY.md), © 2019-2025 Tomislav Bacinger), drawn at three quarters of its real size; its hills are approximate. The game is not affiliated with the circuit, and every sponsor on its banners is made up.
+| | | |
+|---|---|---|
+| ![Tokyo Night Circuit](docs/bayfront.jpg) Tokyo Night Circuit | ![Long Beach](docs/longbeach.jpg) Long Beach | ![Spa-Francorchamps](docs/spa.jpg) Spa-Francorchamps |
+| ![Laguna Seca](docs/laguna.jpg) Laguna Seca | ![Road Atlanta](docs/atlanta.jpg) Road Atlanta | ![Daytona](docs/daytona.jpg) Daytona, banked turns |
+| ![Mountain Touge](docs/touge.jpg) Mountain Touge | ![Momiji Touge](docs/momiji.jpg) Momiji Touge | ![Industrial District](docs/industrial.jpg) Industrial District |
+| ![Drift Arena](docs/drift.jpg) Drift Arena | ![Drag Strip](docs/strip.jpg) Drag Strip, 402 m | ![Tokyo Night](docs/tokyo.jpg) Tokyo Night |
+
+## Off the road
+
+| | | |
+|---|---|---|
+| ![Main menu](docs/menu.jpg) Main menu | ![Garage](docs/garage.jpg) Garage | ![Race results](docs/results.jpg) Results |
+
+Every car, building, texture, sound and piece of music is generated in code. The only files loaded are two open-source fonts. The outline of Spa-Francorchamps comes from [bacinger/f1-circuits](https://github.com/bacinger/f1-circuits) ([MIT](THIRD_PARTY.md), © 2019-2025 Tomislav Bacinger), drawn at three quarters of its real size; its hills are approximate. The game is not affiliated with any of the real circuits it is modelled on, and every sponsor on its banners is made up.
 
 ## Run it
 
@@ -102,7 +110,14 @@ TypeScript, [Three.js](https://threejs.org), [Rapier](https://rapier.rs) and Web
 
 ## По-русски
 
-NIGHTSHIFT: 3D-гонки по ночным улицам прямо в браузере. Пять режимов, три трассы, четыре машины, карьера, тюнинг и дрифт с комбо. [Играть в браузере](https://dastansonni.github.io/nightshift/). Все модели, текстуры и звуки создаются кодом.
+NIGHTSHIFT: 3D-гонки по ночным улицам прямо в браузере. [Играть](https://dastansonni.github.io/nightshift/)
+
+- **12 трасс:** ночной Токио, Лонг-Бич, Спа, Лагуна-Сека, Роуд Атланта, Дейтона с наклонными виражами, горные серпантины, порт, дрифт-арена и драг-полоса 402 м. На каждой бывает ясно, дождь или туман.
+- **10 машин** трёх классов (дрифт, стрит, драг), у каждой своя физика и свой звук мотора.
+- **Режимы:** гонка по кругу, драг, тогэ, дрифт, гонка на время, свободная езда и карьера из 16 событий.
+- **Ещё:** бёрнаут, тюнинг, повторы, призрак лучшего круга, испытания, фоторежим.
+
+Все модели, текстуры, звуки и музыка создаются кодом.
 
 ```bash
 npm install
@@ -111,7 +126,9 @@ npm run dev
 
 Управление: W/S газ и тормоз, A/D руль, пробел ручник, Shift нитро, C камера, R вернуться на дорогу, Esc пауза. Поддерживаются геймпад и сенсорный экран.
 
-**Как дрифтить:** начните поворот, коротко дёрните ручник, держите газ и рулём удерживайте угол. Очки засчитаются, когда машина выровняется. Удар или разворот их сжигает.
+**Как дрифтить:** начните поворот, коротко дёрните ручник и держите газ. Газ держит занос, руль меняет угол. Чтобы выйти, отпустите руль и оставьте газ: машина выровняется примерно за секунду. Очки засчитаются, когда она поедет прямо; удар или разворот их сжигает.
+
+**Бёрнаут:** на месте зажмите газ и тормоз вместе.
 
 ## License
 
