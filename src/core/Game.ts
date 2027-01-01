@@ -41,6 +41,7 @@ import { VehicleModel } from '../vehicle/VehicleModel';
 import { CAMERA_NAMES, CameraController } from './CameraController';
 import { InputManager } from './InputManager';
 import { clamp, clamp01, damp, rng } from './math';
+import { FramePacer } from './FramePacer';
 import { QualityGovernor } from './QualityGovernor';
 import { ResolutionGovernor } from './ResolutionGovernor';
 import { browserStorage, SaveManager } from './SaveManager';
@@ -106,6 +107,7 @@ export class Game implements GameApi {
   private screen: ScreenId = 'main';
   private last = 0;
   private time = 0;
+  private readonly pacer = new FramePacer();
   private readonly governor = new QualityGovernor();
   private readonly sharpness = new ResolutionGovernor();
   private readonly fps = new FpsMeter();
@@ -575,6 +577,7 @@ export class Game implements GameApi {
   // --- Frame ------------------------------------------------------------------------------------
 
   private frame(now: number): void {
+    if (this.pacer.skip(now / 1000)) return;
     const raw = (now - this.last) / 1000, dt = clamp(raw, 0.0001, 0.05);
     this.last = now;
     this.time += dt;

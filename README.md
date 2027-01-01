@@ -75,7 +75,7 @@ The foot brake never starts a slide: in a corner it slows the car and keeps it o
 - **Challenges:** nine of them, from clean races to near misses, each with bronze, silver and gold.
 - **Photo mode:** open it from the pause menu. Free camera, lens and tilt, three times of night, any weather, light and colour settings, and saving to PNG.
 - **Garage:** paint, rims, body kit, exhaust, ride height, tint, underglow, and seven performance parts with three stages each. Every upgrade shows what it adds, and any car can be compared with yours before you buy it.
-- **Quality:** Low to Ultra, plus separate settings for shadows, bloom, reflections, rain, particles, anti-aliasing and resolution. If the frame rate drops, the game lowers sharpness first and the preset second.
+- **Quality:** Low to Ultra, plus separate settings for shadows, bloom, reflections, rain, particles, anti-aliasing and resolution. If the frame rate drops, the game lowers sharpness first and the preset second. On fast screens the game keeps an even rhythm instead of an uneven higher one.
 - **Music:** eight original songs in six styles, with a player in the menu, the settings and the pause screen. `M` skips to the next one on the road.
 - **Controls:** every key can be changed; gamepad with vibration.
 

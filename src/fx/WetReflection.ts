@@ -49,7 +49,7 @@ export class WetReflection {
     cam.up.addScaledVector(normal, -2 * cam.up.dot(normal));
     cam.lookAt(look.add(pos));
     cam.near = camera.near;
-    cam.far = Math.min(camera.far, 420);
+    cam.far = Math.min(camera.far, 280);
     cam.projectionMatrix.copy(camera.projectionMatrix);
     cam.updateMatrixWorld();
     this.uniforms.uMirrorMatrix.value.set(0.5, 0, 0, 0.5, 0, 0.5, 0, 0.5, 0, 0, 0.5, 0.5, 0, 0, 0, 1)

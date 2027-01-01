@@ -284,11 +284,15 @@ export function hills(b: TrackBuilder, terrain: Terrain, density: number, group:
     if (off > 2.6 && random() < 0.09) shrubs.push({ ...at, color: look.leaf(random, false).multiplyScalar(0.8) });
     else tufts.push({ ...at, color: blade.clone().multiplyScalar(0.75 + random() * 0.6) });
   }
-  group.add(instances(grassTuft(), leaf, tufts, { cell: 110 }), instances(shrub(), leaf, shrubs, { cell }));
+  // Things this low stand behind the barrier: a wet road never reflects them, so keep them out of the mirror.
+  const low = new Group();
+  low.add(instances(grassTuft(), leaf, tufts, { cell: 110 }), instances(shrub(), leaf, shrubs, { cell }));
   const stone = new IcosahedronGeometry(1, 1), sp = stone.getAttribute('position');
   for (let i = 0; i < sp.count; i++) { const n = 0.8 + 0.35 * noise2(sp.getX(i) * 2.1 + 4, sp.getY(i) * 2.1 + sp.getZ(i) * 1.7); sp.setXYZ(i, sp.getX(i) * n, sp.getY(i) * n, sp.getZ(i) * n); }
   stone.computeVertexNormals();
-  group.add(instances(stone, new MeshStandardMaterial({ color: 0xffffff, roughness: 0.95, flatShading: true }), rocks, { cell: 130 }));
+  low.add(instances(stone, new MeshStandardMaterial({ color: 0xffffff, roughness: 0.95, flatShading: true }), rocks, { cell: 130 }));
+  low.traverse((o) => o.layers.set(1));
+  group.add(low);
 }
 
 export function touge(b: TrackBuilder, terrain: Terrain, density: number): Scenery {
