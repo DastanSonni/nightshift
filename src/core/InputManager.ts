@@ -1,4 +1,5 @@
-import { approach, clamp, damp } from './math';
+import { damp } from './math';
+import { rampPedals, rampSteer } from './pedals';
 import { DEFAULT_KEYS, FIXED_KEYS } from './keys';
 import type { Controls, GameSettings, KeyAction } from './types';
 
@@ -87,11 +88,8 @@ export class InputManager {
       nitro ||= !!pad.buttons[5]?.pressed || !!pad.buttons[2]?.pressed;
       this.padEdges(pad, dt);
     }
-    // Keys are all-or-nothing, so ramp them: quicker back to centre than out, slower at speed.
-    const rate = analog ? 14 : steer === 0 ? 7.5 : Math.sign(steer) !== Math.sign(c.steer) ? 9 : 5.4 - clamp(speed / 70, 0, 1) * 2;
-    c.steer = analog ? damp(c.steer, steer, rate * this.sensitivity, dt) : approach(c.steer, steer, rate * this.sensitivity * dt);
-    c.throttle = approach(c.throttle, gas, (gas > c.throttle ? 6 : 10) * dt);
-    c.brake = approach(c.brake, brake, (brake > c.brake ? 6 : 12) * dt);
+    c.steer = analog ? damp(c.steer, steer, 14 * this.sensitivity, dt) : rampSteer(c.steer, steer, speed, this.sensitivity, dt);
+    rampPedals(c, gas, brake, dt);
     c.handbrake = hand;
     c.nitro = nitro;
   }

@@ -76,7 +76,8 @@ export class SceneManager {
     this.camera.aspect = w / h;
     this.camera.far = p.viewDistance + 700;
     this.camera.updateProjectionMatrix();
-    const pr = this.renderer.getPixelRatio();
+    const pr = this.renderer.getPixelRatio(), short = 1 - pr / Math.max(1, devicePixelRatio);
+    this.post.sharpen = Math.min(0.6, Math.max(0, short) * 2);
     this.mirror.configure(p.reflection, w * pr, h * pr);
     this.post.configure(this.studio && this.canGrade ? { ...p, bloom: true, screenFx: true, msaa: Math.max(p.msaa, 2) } : p, w, h);
   }

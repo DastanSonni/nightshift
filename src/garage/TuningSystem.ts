@@ -9,6 +9,12 @@ export function tunedSpec(base: VehicleSpec, setup: CarSetup): VehicleSpec {
   s.enginePower *= (1 + 0.09 * p.engine) * (1 + 0.07 * p.turbo);
   s.torque *= (1 + 0.08 * p.engine) * (1 + 0.04 * p.turbo);
   s.maxSpeed *= 1 + 0.032 * p.turbo + 0.012 * p.engine;
+  s.finalDrive *= setup.gearing.final;
+  s.firstGear *= setup.gearing.first;
+  // Electronics never let the tyres work right at their best, so they cost some of the launch.
+  const more = (1 - s.traction) * setup.gearing.traction;
+  s.traction += more;
+  s.driveGrip *= 1 - 0.16 * more;
   s.shiftTime *= 0.76 ** p.gearbox;
   s.acceleration *= 1 + 0.035 * p.gearbox;
   s.suspensionStiffness *= 1 + 0.09 * p.suspension;

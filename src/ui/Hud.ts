@@ -1,5 +1,5 @@
 import { clamp, clamp01, damp, formatTime, smoothstep } from '../core/math';
-import type { RaceConfig, TrackId } from '../core/types';
+import { isOpen, type RaceConfig, type TrackId } from '../core/types';
 import type { InputManager } from '../core/InputManager';
 import { describe, medalOf } from '../data/challenges';
 import type { GhostRun } from '../ghost/GhostRun';
@@ -22,6 +22,7 @@ export class Hud {
   private readonly needle: SVGElement;
   private readonly rpmArc: SVGPathElement;
   private readonly nitroArc: SVGPathElement;
+  private readonly launchArc: SVGPathElement;
   private readonly dots: SVGCircleElement[] = [];
   private readonly zones: Record<string, SVGElement> = {};
   private readonly center: HTMLElement;
@@ -43,16 +44,18 @@ export class Hud {
     const red0 = ARC.from + (spec.redline * 0.93 / topRpm) * ARC.sweep;
     const dial = svg(`<svg viewBox="0 0 220 220" class="dial" aria-hidden="true">
       <circle cx="110" cy="110" r="108" class="face"/><path d="${arc(ARC.r, ARC.from, ARC.from + ARC.sweep)}" class="track"/><path d="${arc(ARC.r, red0, ARC.from + ARC.sweep)}" class="red"/>
+      <path d="${arc(ARC.r, ARC.from + ((spec.launchRpm - 0.09) * spec.redline / topRpm) * ARC.sweep, ARC.from + ((spec.launchRpm + 0.09) * spec.redline / topRpm) * ARC.sweep)}" class="launch"/>
       <path d="${arc(ARC.r, ARC.from, ARC.from + ARC.sweep)}" class="rpm" pathLength="100"/>${ticks}
       <g class="needle"><line x1="110" y1="110" x2="${110 + 90}" y2="110"/></g>
       <path d="${arc(104, 60, 120)}" class="nos-bg"/><path d="${arc(104, 60, 120)}" class="nos" pathLength="100"/></svg>`);
     this.needle = dial.querySelector('.needle')!;
     this.rpmArc = dial.querySelector('.rpm')!;
     this.nitroArc = dial.querySelector('.nos')!;
+    this.launchArc = dial.querySelector('.launch')!;
 
     const t = (name: string, cls = '') => { const e = h('span', { class: cls, 'data-name': name }); this.text.set(name, e); return e; };
     const row = (label: string, name: string) => h('div', { class: 'pair' }, h('span', { class: 'label' }, label), t(name, 'value'));
-    const { mode } = config, race = mode !== 'freeroam';
+    const { mode } = config, race = !isOpen(mode);
     const left = h('div', { class: 'hud-left' });
     if (mode === 'circuit' || mode === 'touge') left.append(h('div', { class: 'place' }, t('position', 'big'), t('field', 'of')));
     if (mode === 'circuit' || mode === 'timeattack') left.append(h('div', { class: 'laps' }, h('span', { class: 'label' }, 'Lap'), t('lap', 'value')));
@@ -151,7 +154,7 @@ export class Hud {
 
   update(dt: number): void {
     const { sim, config } = this, { race, player } = sim, me = race.player, p = player.physics;
-    this.shownSpeed = damp(this.shownSpeed, p.kmh, 14, dt);
+    this.shownSpeed = damp(this.shownSpeed, p.planarSpeed * 3.6, 14, dt);
     this.rpm = damp(this.rpm, p.rpm, 22, dt);
     const mph = this.units === 'mph';
     this.set('speed', String(Math.round(this.shownSpeed * (mph ? 0.6214 : 1))));
@@ -225,8 +228,12 @@ export class Hud {
       const k = player.damage[z];
       this.zones[z].style.fill = k < 0.05 ? '' : `rgb(255 ${Math.round(190 - 150 * smoothstep(0.1, 0.8, k))} 70)`;
     }
-    this.set('warning', race.wrongWay ? 'Wrong way' : me.offCourse > 0.6 && config.mode !== 'freeroam' ? 'Off the course' : '');
-    this.set('draft', p.mods.draft > 0.35 ? 'Slipstream' : '');
+    this.set('warning', race.wrongWay ? 'Wrong way' : me.offCourse > 0.6 && !isOpen(config.mode) ? 'Off the course' : '');
+    this.toggle(this.launchArc, 'on', p.frozen && p.techniques);
+    // Worth knowing only while the tyres are being warmed or the car waits to go.
+    const heat = p.tyreHeat, tyres = p.burning || (heat > 0.15 && p.planarSpeed < 4) ? (heat < 0.7 ? 'Tyres warming' : heat < 1.2 ? 'Tyres ready' : 'Tyres overheating') : '';
+    this.set('draft', p.mods.draft > 0.35 ? 'Slipstream' : tyres);
+    this.toggle(this.text.get('draft')!, 'hot', heat >= 1.2 && !!tyres);
     if (this.toastTimer > 0 && (this.toastTimer -= dt) <= 0) this.toast.classList.remove('show');
   }
 }

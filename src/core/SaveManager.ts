@@ -2,7 +2,7 @@ import type { CarId, CarSetup, GameSettings, GraphicsSettings, Quality, RaceConf
 import { CAREER } from '../data/career';
 import { CAR_ORDER } from '../data/cars';
 import { CHALLENGES } from '../data/challenges';
-import { defaultSetup, VISUAL_PARTS } from '../data/parts';
+import { defaultSetup, GEARING, VISUAL_PARTS } from '../data/parts';
 import { AUTO_GRAPHICS, QUALITY } from '../data/quality';
 import { SONGS } from '../data/songs';
 import { TRACK_ORDER } from '../data/tracks';
@@ -61,6 +61,7 @@ const colour = (value: string, fallback: string) => (/^#[0-9a-f]{6}$/i.test(valu
 
 function checkSetup(s: CarSetup, base: CarSetup): void {
   for (const k of Object.keys(base.perf) as (keyof CarSetup['perf'])[]) s.perf[k] = clamp(Math.floor(s.perf[k]), 0, 3);
+  for (const k of Object.keys(GEARING) as (keyof typeof GEARING)[]) s.gearing[k] = clamp(s.gearing[k], GEARING[k][0], GEARING[k][1]);
   const v = s.visual, stock = base.visual;
   for (const { id, options } of VISUAL_PARTS) v[id] = oneOf(v[id], options.map((_, i) => i), stock[id]);
   v.body = colour(v.body, stock.body);
@@ -96,8 +97,8 @@ function check(d: SaveData, base: SaveData): SaveData {
   s.units = oneOf(s.units, ['kmh', 'mph'], 'kmh');
   s.song = oneOf(s.song, SONGS.map((x) => x.id), SONGS[0].id);
   if (new Set(Object.values(s.keys)).size !== Object.keys(s.keys).length || Object.values(s.keys).some((k) => RESERVED.has(k))) s.keys = { ...DEFAULT_KEYS };
-  r.mode = oneOf(r.mode, ['circuit', 'touge', 'drift', 'timeattack', 'freeroam'], base.race.mode);
-  r.track = oneOf(r.track, TRACK_ORDER, base.race.track);
+  r.mode = oneOf(r.mode, ['circuit', 'touge', 'drift', 'timeattack', 'freeroam', 'drifttest'], base.race.mode);
+  r.track = r.mode === 'drifttest' ? 'pad' : oneOf(r.track, TRACK_ORDER, base.race.track);
   r.weather = oneOf(r.weather, ['clear', 'rain', 'fog'], base.race.weather);
   r.difficulty = oneOf(r.difficulty, ['rookie', 'pro', 'legend'], base.race.difficulty);
   r.laps = clamp(Math.round(r.laps), 1, 5);

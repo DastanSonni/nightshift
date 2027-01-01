@@ -106,7 +106,7 @@ export class ProgressionSystem {
       credits = 150;
     } else {
       const share = medal ? [0, 1, 0.6, 0.4][medal] : 0.18;
-      const base = { circuit: 900 * laps + 420 * opponents, touge: 3400, drift: 2600, timeattack: 1500 + 900 * laps }[mode];
+      const base = { circuit: 900 * laps + 420 * opponents, touge: 3400, drift: 2600, timeattack: 1500 + 900 * laps, drifttest: 0 }[mode];
       credits = Math.round((base * share * scale + r.driftScore / 45) / 10) * 10;
       rep = Math.round((base / 26) * share * scale);
     }

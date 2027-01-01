@@ -14,7 +14,7 @@ export interface QualityProfile {
 }
 
 export const QUALITY: Record<Quality, QualityProfile> = {
-  low: { pixelRatio: 0.8, msaa: 0, bloom: false, screenFx: false, shadowSize: 0, headlightShadow: false, reflection: 0, lampLights: 0, smoke: 60, sparks: 60, rain: 450, density: 0.4, viewDistance: 420, ambient: false },
+  low: { pixelRatio: 0.9, msaa: 0, bloom: false, screenFx: false, shadowSize: 0, headlightShadow: false, reflection: 0, lampLights: 0, smoke: 60, sparks: 60, rain: 450, density: 0.4, viewDistance: 420, ambient: false },
   medium: { pixelRatio: 1, msaa: 2, bloom: true, screenFx: true, shadowSize: 1024, headlightShadow: false, reflection: 0, lampLights: 2, smoke: 140, sparks: 120, rain: 1000, density: 0.7, viewDistance: 650, ambient: true },
   high: { pixelRatio: 1.25, msaa: 4, bloom: true, screenFx: true, shadowSize: 2048, headlightShadow: false, reflection: 0.5, lampLights: 4, smoke: 240, sparks: 200, rain: 1700, density: 1, viewDistance: 900, ambient: true },
   ultra: { pixelRatio: 2, msaa: 4, bloom: true, screenFx: true, shadowSize: 2048, headlightShadow: true, reflection: 0.75, lampLights: 5, smoke: 360, sparks: 320, rain: 2600, density: 1, viewDistance: 1300, ambient: true },

@@ -10,7 +10,7 @@ import '../src/vehicle/VehicleModel';
 describe('shader patches', () => {
   it('softens headlights up close', () => {
     expect(ShaderChunk.lights_pars_begin).toContain('decayExponent < 1.1');
-    expect(Object.keys(CARS).length).toBe(9);
+    expect(Object.keys(CARS).length).toBe(10);
   });
   it('every surface material finds each place it patches', () => {
     const live = { uWet: { value: 0 }, uTime: { value: 0 } }, mirror = new WetReflection();

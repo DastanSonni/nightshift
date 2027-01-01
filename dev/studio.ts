@@ -43,6 +43,8 @@ const t0 = performance.now(), scenes = ids.map((id) => {
   return s;
 });
 console.log('built in', Math.round(performance.now() - t0), 'ms');
+// Drawn every frame: a canvas shown once is blank by the time a screenshot is taken.
+const draw = () => {
 let k = 0;
 for (const s of scenes) for (const name of views) {
   const [from, to, fov] = POSES[name], c = new PerspectiveCamera(fov, w / h, 0.05, 100), x = (k % cols) * w * 1.5, y = (rows - 1 - Math.floor(k / cols)) * h * 1.5;
@@ -51,4 +53,7 @@ for (const s of scenes) for (const name of views) {
   r.render(s, c);
   k++;
 }
+requestAnimationFrame(draw);
+};
+draw();
 document.title = 'ready';

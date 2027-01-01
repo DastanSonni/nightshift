@@ -13,6 +13,9 @@ export const PERF_PARTS: PartInfo[] = [
   { id: 'nitro', name: 'Nitro', detail: 'Bigger bottle, harder kick', prices: [1600, 4200, 8500] },
 ];
 
+/** Range of each gearing slider. */
+export const GEARING = { final: [0.8, 1.3], first: [0.75, 1.35], traction: [0, 1] } as const;
+
 export type VisualPart = 'rim' | 'spoiler' | 'frontBumper' | 'rearBumper' | 'exhaust';
 export interface VisualOptions { id: VisualPart; name: string; options: { name: string; price: number }[] }
 
@@ -31,7 +34,7 @@ export const NEON_COLORS = ['', '#38d6ff', '#ff3fa4', '#7dff5a', '#ff8a2a', '#9a
 /** What each car leaves the factory with: rim colour, rim, spoiler, exhaust. */
 const STOCK: Record<CarId, [string, number, number, number]> = {
   hachi: ['#2b2e34', 2, 1, 0], kaze: ['#c9ced6', 0, 2, 3], brute: ['#c9ced6', 2, 0, 1], vanta: ['#c9ced6', 1, 0, 2],
-  tsuki: ['#c9ced6', 0, 2, 3], haneul: ['#c9ced6', 4, 1, 1], bison: ['#2b2e34', 3, 1, 1], adler: ['#c9ced6', 1, 0, 2], velluto: ['#b08a3c', 2, 1, 2],
+  tsuki: ['#c9ced6', 0, 2, 3], haneul: ['#c9ced6', 4, 1, 1], bison: ['#2b2e34', 3, 1, 1], adler: ['#c9ced6', 1, 0, 2], velluto: ['#b08a3c', 2, 1, 2], blitz: ['#c9ced6', 2, 1, 1],
 };
 
 export function defaultVisual(id: CarId): VisualTuning {
@@ -44,6 +47,7 @@ export function defaultSetup(id: CarId): CarSetup {
   return {
     visual,
     perf: { engine: 0, turbo: 0, gearbox: 0, suspension: 0, brakes: 0, tires: 0, nitro: 0 },
+    gearing: { final: 1, first: 1, traction: 0 },
     // Whatever the car ships with is owned from the start.
     owned: VISUAL_PARTS.map((p) => `${p.id}:${visual[p.id]}`),
   };

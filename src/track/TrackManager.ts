@@ -7,6 +7,7 @@ import { TRACKS } from '../data/tracks';
 import { WeatherSystem } from '../fx/WeatherSystem';
 import type { SolidBox } from '../vehicle/PhysicsWorld';
 import { industrial, tokyo, touge, type Scenery } from './scenery';
+import { pad } from './pad';
 import { momiji, shuto, spa } from './worlds';
 import { Terrain } from './Terrain';
 import { TrackBuilder } from './TrackBuilder';
@@ -19,6 +20,7 @@ const WORLDS: Record<TrackId, { light: EnvironmentId; build(b: TrackBuilder, ter
   industrial: { light: 'industrial', build: (b, _, d) => industrial(b, d) },
   spa: { light: 'dusk', build: (b, t, d) => spa(b, t!, d) },
   shuto: { light: 'city', build: (b, _, d) => shuto(b, d) },
+  pad: { light: 'industrial', build: (b) => pad(b) },
   momiji: { light: 'mountain', build: (b, t, d) => momiji(b, t!, d) },
 };
 

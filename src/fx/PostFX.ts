@@ -33,22 +33,32 @@ const UP = /* glsl */ `
   }`;
 /** Everything else in one pass: speed blur, lens fringe, glow, grading, vignette, grain, tone mapping. */
 const FINISH = /* glsl */ `
-  uniform sampler2D tDiffuse, tGlow; uniform float uGlow, uFx, uSpeed, uNitro, uHit, uTime, uMono; uniform vec3 uTint; varying vec2 vUv;
+  uniform sampler2D tDiffuse, tGlow; uniform float uGlow, uFx, uSpeed, uNitro, uHit, uTime, uMono, uStreak, uSharp; uniform vec2 uTexel; uniform vec3 uTint; varying vec2 vUv;
   float hash(vec2 p){ return fract(sin(dot(p, vec2(12.9898, 78.233)) + uTime) * 43758.5453); }
   void main(){
     vec2 c = vUv - vec2(.5, .47); float r = length(c * vec2(1.25, 1.));
     vec3 col = texture2D(tDiffuse, vUv).rgb;
     #ifdef SCREEN_FX
-      float blur = (uSpeed * .045 + uNitro * .05) * smoothstep(.22, .85, r) * uFx;
+      // Driving keeps the road and everything worth looking at sharp: only the rim of the picture streaks, and only when really fast.
+      float fast = mix(smoothstep(.55, 1., uSpeed) * .022, uSpeed * .045, uStreak);
+      float blur = (fast + uNitro * .03) * smoothstep(mix(.58, .22, uStreak), mix(1.05, .85, uStreak), r) * uFx;
       if (blur > .0008) {
         float j = hash(gl_FragCoord.xy) * .16;
         for (int i = 1; i < 6; i++) col += texture2D(tDiffuse, vUv - c * blur * (float(i) / 6. + j)).rgb;
         col /= 6.;
       }
-      float ca = (.0012 + (uHit * .012 + uNitro * .0016) * uFx) * r;
+      // A colour fringe is what a blow does to the picture, not what a street looks like.
+      float ca = (uHit * .012 + uNitro * .0012) * uFx * r;
+      if (blur + ca > .0002) {
       col.r = mix(col.r, texture2D(tDiffuse, vUv - c * (blur * .5 + ca * 2.)).r, .65);
       col.b = mix(col.b, texture2D(tDiffuse, vUv - c * (blur * .5 - ca * 2.)).b, .65);
+      }
     #endif
+    if (uSharp > 0.) {
+      // Drawn below the screen's own resolution: give the edges back what the enlargement takes, within what the neighbours allow.
+      vec3 n = texture2D(tDiffuse, vUv + vec2(0., uTexel.y)).rgb, s = texture2D(tDiffuse, vUv - vec2(0., uTexel.y)).rgb, e = texture2D(tDiffuse, vUv + vec2(uTexel.x, 0.)).rgb, w = texture2D(tDiffuse, vUv - vec2(uTexel.x, 0.)).rgb;
+      col = clamp(col + (col - (n + s + e + w) * .25) * uSharp, min(col, min(min(n, s), min(e, w))), max(col, max(max(n, s), max(e, w))));
+    }
     #ifdef GLOW
       col += texture2D(tGlow, vUv).rgb * uGlow;
     #endif
@@ -72,9 +82,11 @@ const BLOOM = 0.5, LEVELS = 5;
 export class PostFX {
   readonly level = { speed: 0, nitro: 0, hit: 0 };
   /** Photo mode's own settings; the defaults leave the picture alone. */
-  readonly grade = { glow: 1, mono: 0, tint: new Vector3(1, 1, 1) };
+  readonly grade = { glow: 1, mono: 0, tint: new Vector3(1, 1, 1), streak: 0 };
   /** 0 leaves out blur and shake of the picture itself, for players who dislike them. */
   motion = 1;
+  /** Strength of the sharpening that makes up for a picture drawn small. */
+  sharpen = 0;
   private time = 0;
   private key = '';
   private target: WebGLRenderTarget | null = null;
@@ -111,7 +123,7 @@ export class PostFX {
       this.target = new WebGLRenderTarget(w, h, { type: packed ? UnsignedInt101111Type : HalfFloatType, ...(packed ? { format: RGBFormat } : {}), samples: q.msaa });
       if (q.bloom) for (let i = 0; i < LEVELS; i++) this.glow.push(new WebGLRenderTarget(1, 1, { type: HalfFloatType, depthBuffer: false, minFilter: LinearFilter, magFilter: LinearFilter }));
       this.finish = new ShaderMaterial({
-        uniforms: { tDiffuse: { value: this.target.texture }, tGlow: { value: this.glow[0]?.texture ?? null }, uGlow: { value: 0 }, uFx: { value: 1 }, uSpeed: { value: 0 }, uNitro: { value: 0 }, uHit: { value: 0 }, uTime: { value: 0 }, uTint: { value: new Vector3(1, 1, 1) }, uMono: { value: 0 } },
+        uniforms: { tDiffuse: { value: this.target.texture }, tGlow: { value: this.glow[0]?.texture ?? null }, uGlow: { value: 0 }, uFx: { value: 1 }, uSpeed: { value: 0 }, uNitro: { value: 0 }, uHit: { value: 0 }, uTime: { value: 0 }, uTint: { value: new Vector3(1, 1, 1) }, uMono: { value: 0 }, uStreak: { value: 0 }, uSharp: { value: 0 }, uTexel: { value: new Vector2() } },
         defines: { ...(q.screenFx ? { SCREEN_FX: '' } : {}), ...(q.bloom ? { GLOW: '' } : {}) },
         vertexShader: FULLSCREEN, fragmentShader: FINISH, depthTest: false, depthWrite: false, blending: NoBlending,
       });
@@ -155,6 +167,7 @@ export class PostFX {
     u.uGlow.value = (BLOOM * this.grade.glow) / Math.sqrt(LEVELS);
     u.uFx.value = this.motion;
     u.uSpeed.value = this.level.speed; u.uNitro.value = this.level.nitro; u.uHit.value = this.level.hit; u.uTime.value = this.time;
+    u.uStreak.value = this.grade.streak; u.uSharp.value = this.sharpen; (u.uTexel.value as Vector2).set(1 / target.width, 1 / target.height);
     u.uMono.value = this.grade.mono; u.uTint.value.copy(this.grade.tint);
     this.draw(finish, null, null);
     renderer.autoClear = clear;

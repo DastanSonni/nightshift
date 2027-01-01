@@ -7,6 +7,9 @@ import { CARS } from '../data/cars';
 import { CHALLENGES } from '../data/challenges';
 import { defaultVisual, BODY_COLORS, NEON_COLORS } from '../data/parts';
 import { TRACKS } from '../data/tracks';
+import { DriftTest } from '../drift/DriftTest';
+import { QuarterMile } from '../drift/QuarterMile';
+import { DriftPanel } from '../ui/DriftPanel';
 import { VehicleEffects } from '../fx/VehicleEffects';
 import { GarageScene } from '../garage/GarageScene';
 import { ProgressionSystem, type RaceResult } from '../garage/ProgressionSystem';
@@ -42,6 +45,7 @@ import { QualityGovernor } from './QualityGovernor';
 import { ResolutionGovernor } from './ResolutionGovernor';
 import { browserStorage, SaveManager } from './SaveManager';
 import { SceneManager } from './SceneManager';
+import { isOpen } from './types';
 import type { CarId, CarSetup, Difficulty, Personality, Quality, RaceConfig, TrackId, VisualTuning, WeatherId } from './types';
 
 export type GameState = 'menu' | 'garage' | 'loading' | 'countdown' | 'racing' | 'paused' | 'finished' | 'gameover' | 'replay' | 'photo';
@@ -64,6 +68,7 @@ interface Session {
   board: (() => void) | null;
   ghost: { run: GhostRun; model: GhostModel } | null;
   challenge: ChallengeTracker | null;
+  lab: { test: DriftTest; mile: QuarterMile; panel: DriftPanel } | null;
 }
 
 interface Photo { camera: PhotoCamera; controls: PhotoControls; screen: PhotoScreen; look: PhotoLook; /** The race camera, to put back. */ from: { position: Vector3; quaternion: Quaternion; fov: number } }
@@ -76,7 +81,7 @@ const RIVALS: { name: string; personality: Personality }[] = [
 /** Cars that make a fair fight for each of the player's cars. */
 const FIELD: Record<CarId, CarId[]> = {
   hachi: ['hachi', 'kaze', 'tsuki'], kaze: ['kaze', 'tsuki', 'hachi', 'brute'], tsuki: ['tsuki', 'kaze', 'hachi', 'haneul'], haneul: ['haneul', 'tsuki', 'brute', 'kaze', 'bison'],
-  brute: ['brute', 'haneul', 'bison', 'kaze', 'vanta'], bison: ['bison', 'brute', 'adler', 'haneul'], adler: ['adler', 'velluto', 'bison', 'vanta'], velluto: ['velluto', 'adler', 'vanta', 'bison'], vanta: ['vanta', 'velluto', 'adler', 'brute'],
+  brute: ['brute', 'haneul', 'bison', 'kaze', 'vanta'], bison: ['bison', 'brute', 'adler', 'haneul'], blitz: ['blitz', 'bison', 'vanta', 'velluto'], adler: ['adler', 'velluto', 'bison', 'vanta'], velluto: ['velluto', 'adler', 'vanta', 'bison'], vanta: ['vanta', 'velluto', 'adler', 'brute'],
 };
 const TONES: Record<Tone, [number, number, number]> = { natural: [1, 1, 1], warm: [1.16, 1, 0.8], cold: [0.84, 0.98, 1.2], mono: [1, 1, 1] };
 const STAGE_OFFSET: Record<Difficulty, number> = { rookie: -1, pro: 0, legend: 1 };
@@ -289,7 +294,7 @@ export class Game implements GameApi {
     }
     const { world } = this.track, s = this.save.settings, setup = this.save.setups[this.save.car];
     const sim = new Simulation(config, this.save.car, tunedSpec(CARS[this.save.car].spec, setup), this.rivals(config, setup), s, world, Date.now() % 1e6);
-    world.builder.raceOnly.visible = config.mode !== 'freeroam';
+    world.builder.raceOnly.visible = !isOpen(config.mode);
     const random = rng(config.opponents * 31 + this.save.races);
     const models = sim.vehicles.map((v) => VehicleModel.prepare(new VehicleModel(v.def, v.isPlayer ? setup.visual : this.rivalLook(v, random), {
       headlight: v.isPlayer, shadows: this.stage.profile.shadowSize > 0, interior: v.isPlayer, lod: true, wet: config.weather === 'rain',
@@ -304,9 +309,10 @@ export class Game implements GameApi {
     const hud = new Hud(config, sim, this.input, () => this.pause(), ghost?.run, challenge);
     hud.units = s.units;
     const sounds = sim.vehicles.map((v) => new VehicleAudio(this.audio, v, config.weather === 'rain'));
-    const tape = config.mode === 'freeroam' ? null : new ReplayRecorder(sim.vehicles);
-    sim.onStep = () => { tape?.step(); ghost?.run.step(); challenge?.step(); };
-    this.session = { config, sim, hud, models, sounds, effects, settled: false, after: 0, tape, replay: null, photo: null, ghost, challenge, board: null };
+    const tape = isOpen(config.mode) ? null : new ReplayRecorder(sim.vehicles);
+    const lab = config.mode === 'drifttest' ? this.openLab(sim, hud) : null;
+    sim.onStep = () => { tape?.step(); ghost?.run.step(); challenge?.step(); lab?.test.step(); lab?.mile.step(); };
+    this.session = { config, sim, hud, models, sounds, effects, settled: false, after: 0, tape, replay: null, photo: null, ghost, challenge, lab, board: null };
     this.camera.snap(world.path.headingAt(sim.player.road.s));
     // The opening shot plays once; trying the same race again goes straight to it.
     if (!again && !matchMedia('(prefers-reduced-motion: reduce)').matches) this.camera.present(sim.player.road.lat);
@@ -330,6 +336,20 @@ export class Game implements GameApi {
     this.last = performance.now();
   }
 
+  private openLab(sim: Simulation, hud: Hud): NonNullable<Session['lab']> {
+    const key = `quarter:${sim.player.def.id}`, { records } = this.save;
+    const test = new DriftTest(sim), mile = new QuarterMile(sim), panel = new DriftPanel(test, sim, mile, () => records[key]);
+    test.onPlace = mile.onPlace = (yaw) => this.camera.snap(yaw);
+    mile.onLight = (left) => { hud.message(left ? String(left) : 'GO!', left ? '' : 'go-text'); this.audio.count(!left); };
+    mile.onDone = (slip) => {
+      const first = !(records[key] <= slip.time);
+      if (first) { records[key] = slip.time; this.store.save(); }
+      hud.notify(`${slip.time.toFixed(2)} s, ${Math.round(slip.speed * 3.6)} km/h${first ? ', your best' : ''}`, 'good');
+    };
+    hud.el.append(panel.el);
+    return { test, mile, panel };
+  }
+
   private summonGhost(sim: Simulation, world: LoadedTrack): NonNullable<Session['ghost']> {
     const { track, weather } = sim.config, run = new GhostRun(sim, this.ghosts), model = new GhostModel(world.scene);
     run.shown = this.save.settings.ghost;
@@ -344,7 +364,7 @@ export class Game implements GameApi {
     return names.slice(0, config.opponents).map((r, i) => {
       const car = r.personality === 'drifter' && field.includes('hachi') ? 'hachi' : field[config.mode === 'touge' ? 0 : i % field.length];
       const perf = Object.fromEntries(Object.keys(setup.perf).map((k) => [k, stage])) as CarSetup['perf'];
-      return { car, name: r.name, personality: r.personality, spec: tunedSpec(CARS[car].spec, { visual: defaultVisual(car), perf, owned: [] }) };
+      return { car, name: r.name, personality: r.personality, spec: tunedSpec(CARS[car].spec, { visual: defaultVisual(car), perf, gearing: { final: 1, first: 1, traction: 0.5 }, owned: [] }) };
     });
   }
 
@@ -362,6 +382,7 @@ export class Game implements GameApi {
     s.models.forEach((m) => m.dispose());
     s.effects.dispose();
     s.ghost?.model.dispose();
+    s.lab?.panel.dispose();
     s.sim.dispose();
   }
 
@@ -377,7 +398,7 @@ export class Game implements GameApi {
   private showPause(): void {
     const s = this.session;
     if (!s) return;
-    const roaming = s.config.mode === 'freeroam';
+    const roaming = isOpen(s.config.mode), testing = s.config.mode === 'drifttest';
     const { race } = s.sim, { mode, laps, track } = s.config, lap = mode === 'circuit' && laps > 1 ? `, lap ${Math.min(race.player.lap, laps)} of ${laps}` : '';
     this.ui.show(screens.pause({
       where: `${TRACKS[track].name}${lap}${race.racers.length > 1 ? `, place ${race.player.position} of ${race.racers.length}` : ''}`,
@@ -393,7 +414,7 @@ export class Game implements GameApi {
       photo: () => this.openPhoto(s),
       settings: () => this.go('settings'),
       quit: () => {
-        if (roaming) { s.sim.player.drift.bank(); this.settle(s); return; }
+        if (roaming && !testing) { s.sim.player.drift.bank(); this.settle(s); return; }
         this.leave('main');
       },
     }));
@@ -509,6 +530,7 @@ export class Game implements GameApi {
     s.models.forEach((m) => m.setLights(look.lights));
     this.stage.brightness = look.brightness;
     post.grade.glow = look.glow;
+    post.grade.streak = 1;
     post.grade.mono = look.tone === 'mono' ? 1 : 0;
     post.grade.tint.set(...TONES[look.tone]);
     post.level.speed = look.speed;
@@ -542,6 +564,7 @@ export class Game implements GameApi {
     p.controls.dispose();
     this.applyLook(s, plainLook(s.config.weather, TRACKS[s.config.track].hour));
     this.stage.setStudio(false);
+    this.stage.post.grade.streak = 0;
     const cam = this.stage.camera;
     cam.position.copy(p.from.position);
     cam.quaternion.copy(p.from.quaternion);
@@ -566,7 +589,8 @@ export class Game implements GameApi {
     } else if (s.replay) {
       this.playReplay(s, s.replay, dt);
     } else if (this.state !== 'paused') {
-      s.sim.update(dt, this.input.controls);
+      s.sim.update(dt, s.lab ? s.lab.test.controls(this.input.controls) : this.input.controls);
+      s.lab?.panel.update(dt, this.state === 'racing');
       this.handleEvents(s);
       if (this.session !== s) return;
       this.updateView(dt);
@@ -591,11 +615,13 @@ export class Game implements GameApi {
       if (e.type === 'count') { hud.message(String(e.value)); this.audio.count(false); }
       else if (e.type === 'go') { hud.message('GO!', 'go-text'); this.audio.count(true); if (this.state === 'countdown') this.state = 'racing'; }
       else if (e.type === 'checkpoint') { this.audio.checkpoint(); if (e.bonus) hud.notify(`+${e.bonus.toFixed(0)} seconds`, 'good'); }
-      else if (e.type === 'lap' && s.config.mode !== 'freeroam') hud.notify(`Lap ${e.lap}: ${Math.floor(e.time / 60)}:${(e.time % 60).toFixed(2).padStart(5, '0')}${e.best && e.lap > 1 ? ', best' : ''}`, e.best ? 'good' : 'plain');
+      else if (e.type === 'lap' && !isOpen(s.config.mode)) hud.notify(`Lap ${e.lap}: ${Math.floor(e.time / 60)}:${(e.time % 60).toFixed(2).padStart(5, '0')}${e.best && e.lap > 1 ? ', best' : ''}`, e.best ? 'good' : 'plain');
       else if (e.type === 'reset') { this.camera.snap(s.sim.path.headingAt(player.road.s)); hud.notify('Back on the road'); }
       else if (e.type === 'end') { this.input.driving = false; if (e.reason === 'finish') hud.message('FINISH', 'go-text'); }
     }
     race.events.length = 0;
+    if (player.physics.thrown) { hud.notify(player.physics.thrown, 'good'); player.physics.thrown = null; }
+    if (player.physics.launched) { hud.notify(player.physics.launched, player.physics.launched === 'Perfect launch' ? 'good' : 'bad'); player.physics.launched = null; }
     for (const e of player.drift.events) {
       if (e.type === 'bank') { hud.notify(`+${e.points.toLocaleString('en-US')} drift`, 'good'); this.audio.bank(Math.min(e.multiplier, 7)); }
       else if (e.type === 'link') { hud.link(); this.audio.link(e.multiplier); }

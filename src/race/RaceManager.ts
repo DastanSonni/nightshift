@@ -1,5 +1,5 @@
 import { clamp, loopDelta } from '../core/math';
-import type { Personality, RaceConfig } from '../core/types';
+import { isOpen, type Personality, type RaceConfig } from '../core/types';
 import type { TrackPath } from '../track/TrackPath';
 import type { Vehicle } from '../vehicle/Vehicle';
 
@@ -132,7 +132,7 @@ export class RaceManager {
     const lapTime = this.time - r.lapStart, best = lapTime < r.bestLap;
     r.lapStart = this.time;
     if (best) r.bestLap = lapTime;
-    if (r.finishTime === 0 && r.lap >= this.config.laps && this.config.mode !== 'freeroam' && this.config.mode !== 'drift') r.finishTime = this.time;
+    if (r.finishTime === 0 && r.lap >= this.config.laps && !isOpen(this.config.mode) && this.config.mode !== 'drift') r.finishTime = this.time;
     if (r === this.player && this.phase === 'racing') this.events.push({ type: 'lap', lap: r.lap, time: lapTime, best });
     r.lap++;
   }
@@ -151,10 +151,10 @@ export class RaceManager {
     const i = car.road.index, v = car.physics.velocity;
     const along = v.x * this.path.tx[i] + v.z * this.path.tz[i];
     this.wrongTime = along < -4 ? this.wrongTime + dt : 0;
-    this.wrongWay = this.wrongTime > 0.8 && config.mode !== 'freeroam';
+    this.wrongWay = this.wrongTime > 0.8 && !isOpen(config.mode);
 
     if (config.mode === 'drift' || config.mode === 'timeattack') this.clock -= dt;
-    if (car.damage.wrecked && config.mode !== 'freeroam') this.finish('wrecked');
+    if (car.damage.wrecked && !isOpen(config.mode)) this.finish('wrecked');
     else if (player.finishTime) this.finish('finish');
     else if (this.clock <= 0) {
       this.clock = 0;

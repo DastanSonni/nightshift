@@ -84,11 +84,29 @@ describe.each(CAR_ORDER)('%s in a slide', (id) => {
     expect(Math.abs(s.angle())).toBeLessThan(5);
   });
 
-  it('spins when the handbrake is held at full lock with no throttle', () => {
-    const s = skid(id, 26);
-    let widest = 0;
-    for (let i = 0; i < 12; i++) { s.drive(0.2, { steer: -1, handbrake: true }); widest = Math.max(widest, s.car.speed < 0 ? 180 : s.angle()); }
-    expect(widest).toBeGreaterThan(75);
+  it('never just slides straight on: handbrake held, full lock, no throttle', () => {
+    const s = skid(id, 28);
+    s.drive(0.7, { steer: -1, handbrake: true });
+    for (let i = 0; i < 4; i++) {
+      expect(s.drive(0.3, { steer: -1, handbrake: true }).turned / 0.3).toBeGreaterThan(14);
+      expect(s.angle()).toBeLessThan(65);
+    }
+  });
+
+  it('bends its path only with its tyres', () => {
+    const s = skid(id, 24), body = s.car.body as unknown as { addForce(f: { x: number; z: number }, wake: boolean): void }, add = body.addForce.bind(body);
+    let sideways = 0;
+    body.addForce = (f, wake) => { const v = s.car.velocity, p = s.car.planarSpeed || 1; sideways = Math.max(sideways, Math.abs(f.x * v.z - f.z * v.x) / p / s.car.spec.mass); add(f, wake); };
+    s.drive(1.5, { ...hand, steer: -1 });
+    s.drive(1.5, { ...gas, steer: 1 });
+    expect(sideways).toBeLessThan(0.3);
+  });
+
+  it('answers the steering with assistance switched off as well', () => {
+    const s = skid(id, 23);
+    s.car.driftAssist = false;
+    s.drive(0.4, { ...hand, steer: -1 });
+    for (let i = 0; i < 3; i++) expect(s.drive(0.3, { ...hand, steer: -1 }).turned / 0.3).toBeGreaterThan(12);
   });
 
   it('can still be steered at speed in the rain', () => {

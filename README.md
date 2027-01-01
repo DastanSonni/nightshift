@@ -1,6 +1,6 @@
 # NIGHTSHIFT
 
-A 3D street racing game that runs in the browser. Six tracks, nine cars, one long night.
+A 3D street racing game that runs in the browser. Six tracks, ten cars, one long night.
 
 **[Play it in your browser](https://dastansonni.github.io/nightshift/)**
 
@@ -47,15 +47,28 @@ Open the address Vite prints, usually http://localhost:5173.
 
 Phones and tablets get on-screen buttons.
 
-**To drift:** hold the handbrake and steer in, on the gas. More lock gives more angle; let go to grip again. Handbrake without gas spins the car round. Points stay at risk until the car runs straight. Swing into the next slide to raise the multiplier.
+**To drift:** throw the car in, then stay on the gas. Ways to throw it:
+
+- **Handbrake:** steer in and flick it.
+- **Feint:** steer away from the corner, lift, and swing the wheel the other way.
+- **Lift-off:** at full lock, let go of the gas for a moment and press it again.
+- **Power slide:** keep full gas and full lock on out of a slow corner, a second or so after braking. Rear-wheel drive only.
+
+**To leave a slide:** let the wheel go and stay on the gas. The car straightens in about a second and pulls away; a tap of opposite lock makes it quicker.
+
+The foot brake never starts a slide: in a corner it slows the car and keeps it on its line. In a slide it straightens the car up. Keep the gas on as well to hold the angle while slowing down. The gas holds the slide, the steering moves its angle: steer in for a wider angle and a tighter line, pause at the wheel for a moment to keep the angle, tap the other way to open the line, hold it to swing over to the other side. Lift off the gas to grip again. A wide angle also scrubs speed. Points stay at risk until the car runs straight. Swing into the next slide to raise the multiplier.
 
 ## What is in it
 
 - **Modes:** circuit race, touge battle, drift challenge, time attack, free roam, and a nine-event career.
+- **Drift test:** an empty pad with live speed, drift and slip angles, yaw rate, sideways speed and the grip of each axle. Keys 1 to 0 run one scripted manoeuvre on your own car, T runs all thirteen and marks each pass or fail. `npm test` drives the same scripts on every car.
 - **Tracks:** Tokyo Night, Tokyo Night Circuit, Spa-Francorchamps, Mountain Touge, Momiji Touge and Industrial District, each in clear weather, rain or fog. Rain lowers grip.
-- **Cars:** Hachi, Kaze R, Brute and Vanta, plus five sedans (Tsuki GT-4, Haneul GT, Bison 454, Adler V8 T and Velluto Q), each with its own physics profile.
+- **Cars:** ten, in three classes. Drift: Hachi, Kaze R, Tsuki GT-4. Street: Haneul GT, Adler V8 T, Velluto Q, Vanta. Drag: Brute, Bison 454, Blitz 1320. Each has its own physics and its own engine sound, built from its firing order and exhaust.
 - **Driving:** weight transfer, suspension, gears, controllable slides, and damage that dents the body and hurts handling.
 - **Rivals:** aggressive, balanced, defensive and drifting drivers.
+- **Burnout:** hold gas and brake together at a standstill; the steering walks the tail round. Warm tyres pull away harder, cooked ones slip.
+- **Launch and quarter mile:** on the drift test pad, Q starts a timed standing quarter mile. Keep the needle in the green arc until the light. Drag cars spin their tyres under a heavy foot, so feed the gas in.
+- **Gearing:** final drive and first gear for every car, traction control for the drag class, with the top speed of each gear.
 - **Results:** the full finishing order with gaps, medal targets, progress to the next level and the next car.
 - **Replay:** watch any car after a race from rear, side, top or cinematic cameras, with slow motion and seeking.
 - **Ghost:** race a translucent car driving your best lap for that track and weather, with the gap in seconds.

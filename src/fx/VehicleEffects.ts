@@ -34,7 +34,9 @@ export class VehicleEffects {
         const wetSpray = this.raining && speed > 14 ? clamp01(speed / 55) * 0.55 : 0, offroad = physics.mods.offroad && speed > 5;
         // Smoke comes from rubber dragged across the road: how far past its grip the tyre is, how hard it is pressed and how fast it moves.
         const press = clamp01(w.load / (car.spec.mass * 4)), drag = physics.driftAmount > 0.2 ? clamp01((speed * Math.sin(Math.min(Math.abs(physics.slipAngle), 1.5))) / 9) : clamp01(speed / 14) * 0.6;
-        const rate = (w.slide > 0.25 ? w.slide * press * (0.25 + 0.75 * drag) * (this.raining ? 20 : 42) * (i > 1 ? 1 : 0.35) : 0) + wetSpray * (i > 1 ? 20 : 0) + (offroad ? 16 : 0);
+        // Tyres spinning under a car that stands still: the thickest smoke of all.
+        const burn = i > 1 && speed < 9 ? w.slide * (1 - speed / 9) : 0;
+        const rate = burn * (this.raining ? 14 : 46) + (w.slide > 0.25 ? w.slide * press * (0.25 + 0.75 * drag) * (this.raining ? 20 : 42) * (i > 1 ? 1 : 0.35) : 0) + wetSpray * (i > 1 ? 20 : 0) + (offroad ? 16 : 0);
         let owed = (this.debt.get(key) ?? 0) + rate * dt;
         const color = offroad ? this.dust : w.slide > 0.35 && !this.raining ? this.smokeColor : this.spray;
         while (owed >= 1) {

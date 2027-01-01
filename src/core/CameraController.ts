@@ -10,8 +10,8 @@ export const CAMERA_NAMES: Record<CameraMode, string> = { chase: 'Chase', close:
 
 interface Rig { distance: number; height: number; look: number; ahead: number; fov: number; follow: number; swing: number }
 const RIGS: Record<'chase' | 'close' | 'drift', Rig> = {
-  chase: { distance: 5.9, height: 2.05, look: 0.95, ahead: 5, fov: 62, follow: 7.5, swing: 0.6 },
-  close: { distance: 4.35, height: 1.3, look: 0.8, ahead: 4, fov: 66, follow: 10, swing: 0.2 },
+  chase: { distance: 5.9, height: 2.05, look: 0.95, ahead: 5, fov: 62, follow: 7.5, swing: 0.8 },
+  close: { distance: 4.35, height: 1.3, look: 0.8, ahead: 4, fov: 66, follow: 10, swing: 0.6 },
   drift: { distance: 6.3, height: 1.75, look: 0.85, ahead: 3, fov: 68, follow: 5.5, swing: 0.95 },
 };
 
@@ -148,7 +148,11 @@ export class CameraController {
       this.lift = damp(this.lift, Math.max(0, groundY + 0.7 - this.pos.y), 9, dt);
       this.pos.y += this.lift + this.dip;
       keepInTunnel(path, car.road.s, this.pos);
-      this.target.copy(root.position).addScaledVector(physics.forward, r.ahead * (0.5 + k * 0.5));
+      // In a slide look where the car is going, not where its nose points: that is the road the driver has to read.
+      const reach = r.ahead * (0.5 + k * 0.5), look = heading - travel * this.slide * r.swing;
+      this.target.copy(root.position);
+      this.target.x -= Math.sin(look) * reach;
+      this.target.z -= Math.cos(look) * reach;
       this.target.y += r.look;
       this.quat.copy(this.lookAt(this.pos, this.target));
     }

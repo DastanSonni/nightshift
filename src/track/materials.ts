@@ -69,9 +69,13 @@ export function roadMaterial(def: TrackDef, length: number, mirror: WetReflectio
         float inside(float s, vec2 r){ return smoothstep(r.x - 2., r.x + 4., s) * smoothstep(r.y + 2., r.y - 4., s); }`)
       .replace('#include <color_fragment>', `
         vec4 n1 = texture2D(tNoise, vW.xz * .021), n2 = texture2D(tNoise, vW.xz * .31), n3 = texture2D(tNoise, vW.xz * .0063);
+        // The stones in the tarmac: seen only from close by, gone before they could shimmer.
+        vec4 n4 = texture2D(tNoise, vW.xz * 1.37 + n1.rg * .2);
+        float near = smoothstep(.045, .009, max(length(dFdx(vW.xz)), length(dFdy(vW.xz))));
+        float stone = smoothstep(.25, .9, n4.b * .6 + n4.g * .4);
         float tunnel = max(inside(vRoad.y, uTunnelA), inside(vRoad.y, uTunnelB));
         float grain = mix(.75, 1.25, n2.g) * mix(.85, 1.15, n2.b);
-        vec3 tar = mix(vec3(.05, .052, .058), vec3(.085, .086, .09), n1.r) * grain;
+        vec3 tar = mix(vec3(.05, .052, .058), vec3(.085, .086, .09), n1.r) * grain * mix(1., .55 + .95 * stone, near * .8);
         float paint = 0., ambientPool = 0.; vec3 pc = vec3(.62, .63, .6);
         float lat = vRoad.x, along = vRoad.y;
         ${kind === 'track' ? `
@@ -106,6 +110,12 @@ export function roadMaterial(def: TrackDef, length: number, mirror: WetReflectio
         puddle = max(puddle, lane * smoothstep(.56, .7, trail) * .62 * smoothstep(.5, 1., wet));` : ''}
         float damp1 = clamp(wet * .75 + puddle, 0., 1.);
         diffuseColor.rgb *= mix(1., .42, damp1);`)
+      .replace('#include <normal_fragment_maps>', `#include <normal_fragment_maps>
+        if (near > .01) {
+          vec3 px = dFdx(-vViewPosition), py = dFdy(-vViewPosition), rx = cross(py, normal), ry = cross(normal, px);
+          float det = dot(px, rx), rise = .0035 * near * (1. - puddle) * (1. - paint * .6);
+          normal = normalize(abs(det) * normal - sign(det) * (dFdx(stone) * rx + dFdy(stone) * ry) * rise);
+        }`)
       .replace('#include <roughnessmap_fragment>', `float roughnessFactor = mix(mix(.92, .8, paint), .36, damp1 * .85);
         roughnessFactor = mix(roughnessFactor, .09, puddle);`)
       // The mirror already shows the real street; the baked environment would add false colour on top.

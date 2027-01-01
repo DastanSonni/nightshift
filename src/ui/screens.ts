@@ -1,11 +1,13 @@
 import { clamp, formatTime } from '../core/math';
-import type { CarId, ModeId, PerfPart, RaceConfig, TrackId, VehicleSpec, VisualTuning, WeatherId } from '../core/types';
+import type { CarId, GearTuning, ModeId, PerfPart, RaceConfig, TrackId, VehicleSpec, VisualTuning, WeatherId } from '../core/types';
+import { isOpen } from '../core/types';
 import type { SaveData } from '../core/SaveManager';
 import type { Music } from '../audio/Music';
-import { CAR_ORDER, CARS } from '../data/cars';
+import { CAR_ORDER, CARS, CLASS_NAMES } from '../data/cars';
 import { CAREER, type CareerEvent } from '../data/career';
 import { CHALLENGES, describe, payFor, type Challenge } from '../data/challenges';
-import { BODY_COLORS, NEON_COLORS, PERF_PARTS, RIM_COLORS, VISUAL_PARTS, type VisualPart } from '../data/parts';
+import { gearTops } from '../vehicle/VehiclePhysics';
+import { BODY_COLORS, GEARING, NEON_COLORS, PERF_PARTS, RIM_COLORS, VISUAL_PARTS, type VisualPart } from '../data/parts';
 import { TRACK_ORDER, TRACKS } from '../data/tracks';
 import { GHOST_MODES } from '../ghost/GhostRun';
 import { levelFor, recordKey, xpForLevel, type ProgressionSystem, type RaceResult, type Reward } from '../garage/ProgressionSystem';
@@ -44,7 +46,7 @@ export interface GameApi {
 }
 
 /** Work done in the garage, one tab each. */
-export type Bench = 'paint' | 'wheels' | 'body' | 'suspension' | 'performance';
+export type Bench = 'paint' | 'wheels' | 'body' | 'suspension' | 'performance' | 'gearing';
 
 export const MODES: Record<ModeId, { name: string; text: string }> = {
   circuit: { name: 'Circuit race', text: 'Laps against a full grid. First across the line wins.' },
@@ -52,8 +54,9 @@ export const MODES: Record<ModeId, { name: string; text: string }> = {
   drift: { name: 'Drift challenge', text: 'Two minutes to score. Link slides, stay close to the wall, keep it off the wall.' },
   timeattack: { name: 'Time attack', text: 'Alone against a clock that only checkpoints refill.' },
   freeroam: { name: 'Free roam', text: 'No clock, no rivals. In the city and the yard the barriers are gone.' },
+  drifttest: { name: 'Drift test', text: 'An empty pad with live tyre data. Drive it yourself, watch thirteen scripted manoeuvres on your own car, or time a standing quarter mile.' },
 };
-const MODE_ORDER: ModeId[] = ['circuit', 'touge', 'drift', 'timeattack', 'freeroam'];
+const MODE_ORDER: ModeId[] = ['circuit', 'touge', 'drift', 'timeattack', 'freeroam', 'drifttest'];
 const WEATHER = { clear: 'Clear night', rain: 'Rain', fog: 'Fog' } as const;
 export const DIFFICULTY = { rookie: 'Rookie', pro: 'Pro', legend: 'Legend' } as const;
 const MEDALS = ['None', 'Gold', 'Silver', 'Bronze'];
@@ -81,7 +84,7 @@ export function mainMenu(g: GameApi): Screen {
     entry('START RACE', `${MODES[g.save.race.mode].name}, ${TRACKS[g.save.race.track].name}`, () => g.go('setup'), true),
     entry('CAREER', next ? `Next: ${next.title}, ${next.time}` : 'Night complete', () => g.go('career')),
     entry('CHALLENGES', `${Object.values(g.save.challenges).filter((c) => c.medal).length} of ${CHALLENGES.length} with a medal`, () => g.go('challenges')),
-    entry('RACE MODES', 'Circuit, touge, drift, time attack, free roam', () => g.go('modes')),
+    entry('RACE MODES', 'Circuit, touge, drift, time attack, free roam, drift test', () => g.go('modes')),
     entry('GARAGE', `Paint, wheels, body kit, suspension, performance`, () => g.go('garage')),
     entry('CAR SELECT', `${g.save.cars.length} of ${CAR_ORDER.length} owned`, () => g.go('cars')),
     entry('TRACK SELECT', 'Six roads, from the Bayshore to Spa', () => g.go('tracks')),
@@ -97,7 +100,7 @@ export function mainMenu(g: GameApi): Screen {
 
 export function modes(g: GameApi): Screen {
   const back = () => g.go('main'), { race } = g.save;
-  const facts: Record<ModeId, string> = { circuit: 'Up to five rivals, 1 to 5 laps', touge: 'One against one', drift: `Best score ${(g.save.records[recordKey(race.track, 'drift')] ?? 0).toLocaleString('en-US')} here`, timeattack: 'Medals for a fast lap', freeroam: 'Drive as long as you like' };
+  const facts: Record<ModeId, string> = { circuit: 'Up to five rivals, 1 to 5 laps', touge: 'One against one', drift: `Best score ${(g.save.records[recordKey(race.track, 'drift')] ?? 0).toLocaleString('en-US')} here`, timeattack: 'Medals for a fast lap', freeroam: 'Drive as long as you like', drifttest: 'Keys 1 to 0 run one test, T runs them all, Q starts a quarter mile' };
   return {
     back,
     el: h('section', { class: 'screen modes' }, header(g, 'Race modes', back, `On ${TRACKS[race.track].name}. The track is chosen next.`),
@@ -110,8 +113,10 @@ export function modes(g: GameApi): Screen {
 export function normalise(c: RaceConfig): RaceConfig {
   const n = { ...c };
   if (n.mode === 'touge') { n.opponents = 1; n.laps = 1; }
-  if (n.mode === 'drift' || n.mode === 'timeattack' || n.mode === 'freeroam') n.opponents = 0;
-  if (n.mode === 'drift' || n.mode === 'freeroam') n.laps = 1;
+  if (n.mode === 'drift' || n.mode === 'timeattack' || isOpen(n.mode)) n.opponents = 0;
+  if (n.mode === 'drift' || isOpen(n.mode)) n.laps = 1;
+  if (n.mode === 'drifttest') n.track = 'pad';
+  else if (n.track === 'pad') n.track = TRACK_ORDER[0];
   if (n.mode === 'circuit') n.opponents = clamp(n.opponents || 4, 1, 5);
   return n;
 }
@@ -127,13 +132,13 @@ export function setup(g: GameApi): Screen {
       h('div', { class: 'cols' },
         h('div', { class: 'panel scroll' },
           stepper('Mode', MODE_ORDER, c.mode, (m) => MODES[m].name, (mode) => set({ mode })),
-          stepper('Track', TRACK_ORDER, c.track, (id) => TRACKS[id].name, (track) => set({ track })),
+          c.mode === 'drifttest' ? null : stepper('Track', TRACK_ORDER, c.track, (id) => TRACKS[id].name, (track) => set({ track })),
           stepper('Weather', ['clear', 'rain', 'fog'] as const, c.weather, (w) => WEATHER[w], (weather) => set({ weather })),
           c.mode === 'circuit' || c.mode === 'timeattack' ? stepper('Laps', [1, 2, 3, 5], c.laps, String, (laps) => set({ laps })) : null,
           c.mode === 'circuit' ? stepper('Rivals', [1, 2, 3, 4, 5], c.opponents, String, (opponents) => set({ opponents })) : null,
           c.mode === 'circuit' || c.mode === 'touge' ? stepper('Difficulty', ['rookie', 'pro', 'legend'] as const, c.difficulty, (d) => DIFFICULTY[d], (difficulty) => set({ difficulty })) : null,
           stepper('Car', g.save.cars, g.save.car, (id) => CARS[id].name, (id) => { g.save.car = id; g.previewCar(id); g.persist(); g.sound('pick'); g.redraw(); }),
-          h('button', { class: 'go', 'data-first': true, 'data-key': 'go', onclick: () => g.start(normalise(c)) }, c.mode === 'freeroam' ? 'Start driving' : 'Start race')),
+          h('button', { class: 'go', 'data-first': true, 'data-key': 'go', onclick: () => g.start(normalise(c)) }, isOpen(c.mode) ? 'Start driving' : 'Start race')),
         h('div', { class: 'brief' }, trackMap(c.track), h('h2', null, t.name), h('p', { class: 'lead' }, t.blurb),
           h('dl', { class: 'facts' }, fact('Length', `${(shape.length / 1000).toFixed(2)} km`), fact('Best lap', formatTime(best)), c.mode === 'drift' ? fact('Best drift', drift ? drift.toLocaleString('en-US') : 'None yet') : fact('Climb', `${Math.round(shape.climb)} m`)),
           h('p', { class: 'hint' }, MODES[c.mode].text),
@@ -197,7 +202,7 @@ export function cars(g: GameApi): Screen {
     back,
     el: h('section', { class: 'screen cars' }, header(g, 'Car select', back),
       h('button', { class: 'arrow prev', 'data-key': 'prev', 'aria-label': 'Previous car', onclick: () => look(-1) }, '‹'), h('button', { class: 'arrow next', 'data-key': 'next', 'aria-label': 'Next car', onclick: () => look(1) }, '›'),
-      h('div', { class: 'car-sheet' }, h('div', { class: 'car-name' }, h('p', null, car.kind), h('h2', null, car.name), h('p', { class: 'lead' }, car.blurb), h('p', { class: 'engine' }, engineLine(spec)), colours), h('div', { class: 'compare' }, other ? h('p', null, `Compared with your ${CARS[g.save.car].name}`) : null, specSheet(spec, mine)),
+      h('div', { class: 'car-sheet' }, h('div', { class: 'car-name' }, h('p', null, h('b', { class: `cls ${car.cls}` }, CLASS_NAMES[car.cls]), ` ${car.kind}`), h('h2', null, car.name), h('p', { class: 'lead' }, car.blurb), h('p', { class: 'engine' }, engineLine(spec)), colours), h('div', { class: 'compare' }, other ? h('p', null, `Compared with your ${CARS[g.save.car].name}`) : null, specSheet(spec, mine)),
         h('div', { class: 'car-act' }, h('div', { class: 'rating' }, String(rating(spec)), h('span', null, 'rating', other && d ? h('em', { class: d > 0 ? '' : 'worse' }, ` ${d > 0 ? '+' : '−'}${Math.abs(d)}`) : null)), act,
           !owned && (!open || short > 0) ? h('p', { class: 'short' }, open ? `${money(short)} short` : `You have ${g.save.rep.toLocaleString('en-US')} rep`) : null))),
   };
@@ -232,6 +237,17 @@ export function garage(g: GameApi): Screen {
     body: () => (['spoiler', 'frontBumper', 'rearBumper', 'exhaust'] as VisualPart[]).map(parts),
     suspension: () => [slider('Ride height', 'lowering', 'Tall', 'Slammed'), h('p', { class: 'hint' }, 'A lower car rolls less and turns in harder, but feels every bump.'), ...stages(['suspension', 'brakes', 'tires'])],
     performance: () => stages(['engine', 'turbo', 'gearbox', 'nitro']),
+    gearing: () => {
+      const tops = gearTops(now), kmh = tops.map((t) => Math.round(t * 3.6)), most = kmh[kmh.length - 1];
+      const ratio = (label: string, key: keyof GearTuning, low: string, high: string, hint: string) => h('fieldset', null, h('legend', null, label), h('div', { class: 'range' }, h('span', null, low), h('input', { type: 'range', min: GEARING[key][0], max: GEARING[key][1], step: 0.05, value: set.gearing[key], 'aria-label': label, 'data-key': `gear-${key}`, onchange: (e: Event) => { set.gearing[key] = Number((e.target as HTMLInputElement).value); g.persist(); g.redraw(); } }), h('span', null, high)), h('p', { class: 'hint' }, hint));
+      return [
+        ratio('Final drive', 'final', 'Top speed', 'Pull', 'Shortens or stretches every gear together.'),
+        ratio('First gear', 'first', 'Long', 'Short', 'A long first gear spins the tyres less off the line.'),
+        ...(CARS[id].spec.traction < 1 ? [ratio('Traction control', 'traction', 'Your foot', 'Electronics', 'Stops wheelspin for you and costs some power. A good right foot is quicker.')] : []),
+        h('fieldset', null, h('legend', null, 'Where each gear runs out'), h('ol', { class: 'gears' }, kmh.map((v, i) => h('li', { style: `--v:${(v / most).toFixed(3)}` }, h('span', null, String(i + 1)), h('i', null), h('b', null, `${v} km/h`))))),
+        h('button', { class: 'option', 'data-key': 'gear-reset', onclick: () => { Object.assign(set.gearing, { final: 1, first: 1, traction: 0 }); g.persist(); g.sound('pick'); g.redraw(); } }, h('span', null, 'Back to factory gearing')),
+      ];
+    },
   };
   const stages = (ids: PerfPart[]) => PERF_PARTS.filter((p) => ids.includes(p.id)).map((p) => {
       const stage = set.perf[p.id], price = partPrice(p.id, stage), after = price === null ? now : tunedSpec(CARS[id].spec, { ...set, perf: { ...set.perf, [p.id]: stage + 1 } });
@@ -239,7 +255,7 @@ export function garage(g: GameApi): Screen {
       return h('div', { class: 'perf', onpointerenter: sheet, onpointerleave: reset, onfocusin: sheet, onfocusout: reset }, h('div', null, h('h3', null, p.name), h('p', null, p.detail), price === null ? null : h('p', { class: 'gains' }, gains(now, after).map((s) => s.replaceAll(' ', '\u00a0')).join(', '))), h('div', { class: 'stages', 'aria-label': `Stage ${stage} of ${MAX_STAGE}` }, [1, 2, 3].map((n) => h('i', { class: n <= stage ? 'on' : '' }))),
         price === null ? h('span', { class: 'maxed' }, 'Maxed') : h('button', { class: 'buy', 'data-key': `perf-${p.id}`, onclick: () => { if (g.progress.buyStage(id, p.id)) { g.sound('buy'); g.toast(`${p.name} upgraded to stage ${stage + 1}`); g.redraw(); } else { g.sound('deny'); g.toast(`You need ${money(price - g.save.credits)} more`); } } }, money(price)));
     });
-  const names: Record<Bench, string> = { paint: 'Paint', wheels: 'Wheels', body: 'Body kit', suspension: 'Suspension', performance: 'Performance' };
+  const names: Record<Bench, string> = { paint: 'Paint', wheels: 'Wheels', body: 'Body', suspension: 'Suspension', performance: 'Performance', gearing: 'Gearing' };
   const buy = draft?.buy;
   const el = h('section', { class: 'screen garage' }, header(g, 'Garage', () => leave('main'), CARS[id].name),
     h('aside', { class: 'bench' },
@@ -280,7 +296,7 @@ export function challenges(g: GameApi): Screen {
 }
 
 export function loading(config: RaceConfig): Screen {
-  const tips = ['Hold the handbrake and steer in to drift. More lock, more angle.', 'Swing the wheel across while sliding to link one corner to the next.', 'Off the gas with the handbrake up, the car spins right round. Useful, once you mean it.', 'Drifting and checkpoints both refill your nitro.', 'Change direction without straightening up to raise the multiplier.', 'Drifting within a metre or so of the wall scores half as much again.', 'A bent front end costs you steering. Lift before you hit things.', 'Slipping past on the inside works best under braking.'];
+  const tips = ['Hold gas and brake together at a standstill for a burnout. Warm tyres pull away harder; cooked ones do not.', 'On the start line, keep the needle in the green arc with short presses of the gas.', 'Hold the handbrake and steer in to drift. More lock, more angle.', 'Swing the wheel across while sliding to link one corner to the next.', 'Off the gas with the handbrake up, the car spins right round. Useful, once you mean it.', 'Drifting and checkpoints both refill your nitro.', 'Change direction without straightening up to raise the multiplier.', 'Drifting within a metre or so of the wall scores half as much again.', 'A bent front end costs you steering. Lift before you hit things.', 'Slipping past on the inside works best under braking.'];
   return { el: h('section', { class: 'screen loading' }, trackMap(config.track, 9), h('div', null, h('h1', null, TRACKS[config.track].name), h('p', null, `${MODES[config.mode].name}, ${WEATHER[config.weather].toLowerCase()}`)), h('p', { class: 'tip' }, tips[Math.floor(Math.random() * tips.length)])) };
 }
 

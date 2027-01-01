@@ -27,7 +27,7 @@ describe('finishing order', () => {
 });
 
 describe('upgrade gains', () => {
-  const perf = { engine: 0, turbo: 0, gearbox: 0, suspension: 0, brakes: 0, tires: 0, nitro: 0 }, spec = (p: Partial<typeof perf>) => tunedSpec(CARS.kaze.spec, { visual: defaultVisual('kaze'), perf: { ...perf, ...p }, owned: [] });
+  const perf = { engine: 0, turbo: 0, gearbox: 0, suspension: 0, brakes: 0, tires: 0, nitro: 0 }, spec = (p: Partial<typeof perf>) => tunedSpec(CARS.kaze.spec, { visual: defaultVisual('kaze'), perf: { ...perf, ...p }, gearing: { final: 1, first: 1, traction: 0 }, owned: [] });
   it('every part says what it does at every stage', () => {
     for (const part of Object.keys(perf) as (keyof typeof perf)[]) for (const stage of [0, 1, 2]) expect(gains(spec({ [part]: stage }), spec({ [part]: stage + 1 })).length, part).toBeGreaterThan(0);
     expect(gains(spec({}), spec({ nitro: 1 }))).toEqual(['+20% nitro', '+12% nitro kick']);

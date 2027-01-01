@@ -22,6 +22,7 @@ const BENCHES: Record<Bench, { turn: number; r: number; h: number; at: [number, 
   wheels: { turn: 2.05, r: 4.3, h: 0.75, at: [-0.5, 0.45] },
   body: { turn: 0.62, r: 6.6, h: 1.75, at: [0.25, 0.7] },
   suspension: { turn: 1.57, r: 6.3, h: 0.62, at: [0, 0.5] },
+  gearing: { turn: 0.95, r: 6.1, h: 1.0, at: [0.45, 0.5] },
   performance: { turn: 2.75, r: 5.9, h: 2.3, at: [-0.45, 0.6] },
 };
 /** Length of a car's entrance, s. */

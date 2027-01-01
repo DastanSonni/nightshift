@@ -6,6 +6,7 @@ import { Terrain } from '../track/Terrain';
 import { TrackPath } from '../track/TrackPath';
 import { FIXED_DT, PhysicsWorld, type SolidBox } from '../vehicle/PhysicsWorld';
 import { Vehicle } from '../vehicle/Vehicle';
+import { isOpen } from '../core/types';
 import { AIController } from './AIController';
 import { CollisionSystem } from './CollisionSystem';
 import { RaceManager, type Racer } from './RaceManager';
@@ -49,12 +50,13 @@ export class Simulation {
     this.terrain = shared ? shared.terrain : def.flat ? null : new Terrain(this.path);
     this.world.addTrack(this.path, this.terrain);
     if (shared) this.world.addSolids(shared.solids);
-    this.collisions = new CollisionSystem(this.world, this.path, config.mode === 'freeroam' && def.flat);
+    this.collisions = new CollisionSystem(this.world, this.path, isOpen(config.mode) && def.flat);
     this.race = new RaceManager(config, this.path, (def.medals[2] / 4) * 1.06);
 
     this.player = new Vehicle(this.world, CARS[playerCar], playerSpec, true);
     this.player.damage.mode = settings.damage;
     this.player.physics.driftAssist = settings.driftAssist;
+    this.player.physics.techniques = true;
     this.vehicles.push(this.player);
     this.race.add(this.player, 'You', null);
     for (const r of rivals) {
@@ -155,7 +157,7 @@ export class Simulation {
     const flipped = physics.up.y < 0.35 && physics.velocity.lengthSq() < 9;
     const parked = physics.planarSpeed < 1.6 && !v.isPlayer;
     r.stuck = flipped || parked ? r.stuck + dt : 0;
-    const roaming = this.config.mode === 'freeroam';
+    const roaming = isOpen(this.config.mode);
     const lost = physics.position.y < v.road.y - 14 || physics.position.y < -30;
     if (lost || r.stuck > 2 || (!roaming && r.offCourse > 1.8)) this.reset(r);
   }
@@ -164,7 +166,7 @@ export class Simulation {
   reset(r: Racer): void {
     const v = r.vehicle, p = { x: 0, y: 0, z: 0 };
     if (this.race.phase === 'countdown') return;
-    const s = this.config.mode === 'freeroam' ? v.road.s : r.progress - 3;
+    const s = isOpen(this.config.mode) ? v.road.s : r.progress - 3;
     const lat = clamp(v.road.lat, -this.path.halfWidth * 0.3, this.path.halfWidth * 0.3);
     this.path.pointAt(s, lat, p);
     v.physics.teleport(p.x, p.y + 0.15, p.z, this.path.headingAt(s), 4);

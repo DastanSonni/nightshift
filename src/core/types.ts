@@ -1,8 +1,10 @@
-export type CarId = 'kaze' | 'hachi' | 'brute' | 'vanta' | 'tsuki' | 'adler' | 'bison' | 'velluto' | 'haneul';
-export type TrackId = 'tokyo' | 'touge' | 'industrial' | 'spa' | 'shuto' | 'momiji';
+export type CarId = 'kaze' | 'hachi' | 'brute' | 'vanta' | 'tsuki' | 'adler' | 'bison' | 'velluto' | 'haneul' | 'blitz';
+export type TrackId = 'tokyo' | 'touge' | 'industrial' | 'spa' | 'shuto' | 'momiji' | 'pad';
 /** Hour a track is lit for. */
 export type TimeId = 'dusk' | 'midnight' | 'predawn';
-export type ModeId = 'circuit' | 'touge' | 'drift' | 'timeattack' | 'freeroam';
+export type ModeId = 'circuit' | 'touge' | 'drift' | 'timeattack' | 'freeroam' | 'drifttest';
+/** Modes without a route to follow, laps or a result. */
+export const isOpen = (mode: ModeId): boolean => mode === 'freeroam' || mode === 'drifttest';
 export type WeatherId = 'clear' | 'rain' | 'fog';
 export type Personality = 'aggressive' | 'balanced' | 'defensive' | 'drifter';
 export type Difficulty = 'rookie' | 'pro' | 'legend';
@@ -52,6 +54,16 @@ export interface VehicleSpec {
   /** Share of drive sent to the rear axle, 0..1. */
   rearDrive: number;
   gears: number;
+  /** Shortens every gear: above 1 pulls harder and tops out sooner. */
+  finalDrive: number;
+  /** Shortens first gear alone; the gears above close up toward it. */
+  firstGear: number;
+  /** 0..1, how well electronics stop the driven tyres from spinning. At 1 full throttle is always the quickest. */
+  traction: number;
+  /** Pull the driven tyres can put down against their side grip: soft, wide drag tyres hold far more in a straight line. */
+  driveGrip: number;
+  /** Share of the redline that gives the cleanest start. */
+  launchRpm: number;
   shiftTime: number;
   idleRpm: number;
   redline: number;
@@ -68,21 +80,49 @@ export interface CarDims {
   trackWidth: number;
   wheelRadius: number;
   wheelWidth: number;
+  /** Width of the front wheels where it differs. */
+  frontWheelWidth?: number;
+}
+
+/** What a car is built for. */
+export type CarClass = 'drift' | 'street' | 'drag';
+
+export type EngineLayout = 'i4' | 'i6' | 'v6' | 'v8cross' | 'v8flat' | 'v10';
+
+export interface EngineSound {
+  layout: EngineLayout;
+  /** Length of the exhaust and of the headers, m: where the pipes ring. */
+  pipe: number;
+  header: number;
+  /** Two notes the silencer lets through best, Hz. */
+  voice: [number, number];
+  /** Uneven, rough running, 0..1. */
+  growl: number;
+  /** Sharp edge of a free exhaust, 0..1. */
+  rasp: number;
+  turbo: number;
+  /** Whine of a belt-driven supercharger, 0..1. */
+  charger?: number;
+  /** How readily it crackles when the gas is lifted, 0..1. */
+  pops: number;
 }
 
 export interface CarDef {
   id: CarId;
   name: string;
+  cls: CarClass;
   kind: string;
   blurb: string;
   price: number;
   repRequired: number;
   spec: VehicleSpec;
   dims: CarDims;
-  sound: { cylinders: number; growl: number; turbo: number };
+  sound: EngineSound;
   defaultColor: string;
   /** Paints this car was drawn in; offered first in the garage. */
   palette?: string[];
+  /** Built for the strip: blower through the bonnet, parachute and wheelie bars. */
+  stripped?: boolean;
 }
 
 export interface VisualTuning {
@@ -103,9 +143,18 @@ export interface VisualTuning {
 
 export type PerfTuning = Record<PerfPart, number>;
 
+/** Free to change at any time. Each is a multiplier on the factory ratio, except traction, 0..1. */
+export interface GearTuning {
+  final: number;
+  first: number;
+  /** How far the car's own traction control is turned up toward full. */
+  traction: number;
+}
+
 export interface CarSetup {
   visual: VisualTuning;
   perf: PerfTuning;
+  gearing: GearTuning;
   /** Visual options that have been paid for, e.g. "spoiler:2". */
   owned: string[];
 }

@@ -21,6 +21,7 @@ const MOODS: Record<TrackId, Mood> = {
   industrial: { zenith: '#080a14', horizon: '#54341a', fog: '#2a1d15', density: 0.0027, moon: '#9aa8cc', moonPower: 0.3, hemi: ['#8a7868', '#3a2a1c', 1.15], env: 0.6, damp: 0.22 },
   spa: { zenith: '#10204e', horizon: '#54608c', fog: '#363f5c', density: 0.0011, moon: '#a9b8e8', moonPower: 0.6, hemi: ['#7480a8', '#2a2f22', 1.0], env: 0.65, damp: 0.12, hourPull: 0.5 },
   shuto: { zenith: '#04081c', horizon: '#1f3a5e', fog: '#0f1c33', density: 0.0017, moon: '#8fb4e8', moonPower: 0.4, hemi: ['#4d6aa0', '#1c2030', 0.8], env: 0.6, damp: 0.5 },
+  pad: { zenith: '#060a18', horizon: '#26345a', fog: '#141c30', density: 0.0013, moon: '#a9bce8', moonPower: 0.7, hemi: ['#6f80ac', '#2a2c34', 1.0], env: 0.6, damp: 0.1 },
   momiji: { zenith: '#0a1433', horizon: '#4a4a72', fog: '#2c3350', density: 0.0026, moon: '#b9c6f2', moonPower: 0.8, hemi: ['#6a76ac', '#2a1c16', 0.85], env: 0.6, damp: 0.14 },
 };
 

@@ -1,6 +1,7 @@
 import { damp } from './math';
 
-const STEPS = [1, 0.88, 0.77, 0.67, 0.58];
+/** Below about three quarters the picture turns to mush; past that point effects have to go instead. */
+const STEPS = [1, 0.92, 0.85, 0.78];
 const SLOW_FRAME = 1 / 54, FAST_FRAME = 1 / 59;
 const SLOW_FOR = 1.2, FAST_FOR = 8, JUDGE_AFTER = 1.2, GRACE = 1;
 

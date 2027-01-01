@@ -121,6 +121,14 @@ export const TRACKS: Record<TrackId, TrackDef> = {
     lampSpacing: 0, lampColor: '#ffc98a', startAt: 0.02,
     defaultWeather: 'clear', laps: 1, medals: [122, 134, 152], driftTargets: [90000, 45000, 16000], flat: false, hour: 'predawn', relief: 1.1,
   },
+  pad: {
+    id: 'pad', name: 'Drift pad', place: 'Test ground',
+    blurb: 'A square kilometre of flat tarmac with nothing to hit.',
+    corners: [[-420, -420, 90], [420, -420, 90], [420, 420, 90], [-420, 420, 90]],
+    halfWidth: 7, shoulder: 1.2, raised: [], tunnels: [], openEdges: [], lampSpacing: 40, lampColor: '#dbe6ff', startAt: 0.06,
+    defaultWeather: 'clear', laps: 1, medals: [90, 100, 115], driftTargets: [60000, 30000, 12000], flat: true,
+  },
 };
 
+/** Tracks offered for racing. The drift pad is reached through its own mode. */
 export const TRACK_ORDER: TrackId[] = ['tokyo', 'shuto', 'spa', 'touge', 'momiji', 'industrial'];

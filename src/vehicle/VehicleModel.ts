@@ -1,5 +1,5 @@
 import {
-  AdditiveBlending, BoxGeometry, BufferAttribute, BufferGeometry, CanvasTexture, Color, ConeGeometry, CylinderGeometry, DoubleSide,
+  AdditiveBlending, BoxGeometry, BufferAttribute, BufferGeometry, CanvasTexture, CapsuleGeometry, Color, ConeGeometry, CylinderGeometry, DoubleSide,
   Group, Mesh, MeshBasicMaterial, MeshPhysicalMaterial, MeshStandardMaterial, PlaneGeometry, ShaderChunk, ShaderMaterial, SpotLight, Object3D, TorusGeometry, Vector2, Vector3,
 } from 'three';
 import type { Material } from 'three';
@@ -11,6 +11,7 @@ import { inkMaterial, SKETCH_GLSL, sketchUniforms } from './sketch';
 import { wheelGeometry } from './wheels';
 import { noiseTexture } from '../track/materials';
 import { sedanBody } from './sedan/cache';
+import type { SedanBody } from './sedan/SedanBody';
 import { sedanInterior } from './sedan/interior';
 import type { VehiclePhysics } from './VehiclePhysics';
 
@@ -220,6 +221,7 @@ export class VehicleModel {
     this.add(this.chassis, copy(parts.trim), trim, false, true);
     this.buildFrontKit(kit, visual);
     this.buildRearKit(kit, visual, options.shadows);
+    if (this.def.stripped) this.buildStripKit(body, options.shadows);
     if (options.interior) {
       const room = sedanInterior(body);
       this.add(this.chassis, room.dark, interiorMat, false);
@@ -235,10 +237,11 @@ export class VehicleModel {
 
   private buildWheels(b: Kit, visual: VisualTuning, shadows: boolean, fine: boolean): void {
     const { dims } = this.def, W = dims.width / 2;
-    const parts = wheelGeometry(dims.wheelRadius, dims.wheelWidth, visual.rim, fine);
+    const sizes = [dims.frontWheelWidth ?? dims.wheelWidth, dims.wheelWidth], sets = sizes.map((w, i) => (i && w === sizes[0] ? null : wheelGeometry(dims.wheelRadius, w, visual.rim, fine)));
     const rimMat = this.mat(new MeshStandardMaterial({ color: visual.rimColor, roughness: 0.24, metalness: 0.9 }));
     const caliperMat = this.mat(new MeshStandardMaterial({ color: 0xd8232a, roughness: 0.4 }));
     for (const front of [true, false]) {
+      const width = sizes[front ? 0 : 1], parts = (!front && sets[1]) || sets[0]!;
       for (const s of [-1, 1]) {
         const hub = new Group(), spin = new Group();
         const flip = (g: BufferGeometry) => (s < 0 ? mirrorX(g) : g);
@@ -248,7 +251,7 @@ export class VehicleModel {
         this.add(spin, flip(parts.disc), discMat, false);
         this.add(hub, flip(parts.caliper), caliperMat, false);
         hub.add(spin);
-        hub.position.set(s * (W - dims.wheelWidth / 2 - 0.012), dims.wheelRadius, b.axleZ(front));
+        hub.position.set(s * (W - width / 2 - 0.012 - (front && dims.frontWheelWidth ? 0.05 : 0)), dims.wheelRadius, b.axleZ(front));
         // Camber follows ride height, as it does on a real lowered car.
         hub.rotation.z = s * lerp(0.0, 0.055, visual.lowering);
         this.root.add(hub);
@@ -263,8 +266,9 @@ export class VehicleModel {
     const { parts, painted } = sedanBody(this.def.id, dims, 'far');
     dark.push(parts.glass, parts.trim, parts.gloss, parts.cavity);
     for (const front of [true, false]) for (const s of [-1, 1]) {
-      const at = (r: number, w: number, out: number) => place(new CylinderGeometry(r, r, w, 18), s * (W - dims.wheelWidth / 2 - 0.012 + out), dims.wheelRadius - this.chassis.position.y, kit.axleZ(front), 0, 0, Math.PI / 2);
-      wheels.push(at(dims.wheelRadius, dims.wheelWidth * 0.94, 0)); rims.push(at(dims.wheelRadius * 0.66, dims.wheelWidth, 0));
+      const width = (front && dims.frontWheelWidth) || dims.wheelWidth;
+      const at = (r: number, w: number, out: number) => place(new CylinderGeometry(r, r, w, 18), s * (W - width / 2 - 0.012 + out), dims.wheelRadius - this.chassis.position.y, kit.axleZ(front), 0, 0, Math.PI / 2);
+      wheels.push(at(dims.wheelRadius, width * 0.94, 0)); rims.push(at(dims.wheelRadius * 0.66, width, 0));
     }
     const from = this.detail.length;
     this.add(this.chassis, merge([parts.paint, painted]), this.paint, shadows);
@@ -390,6 +394,38 @@ export class VehicleModel {
       this.chassis.add(f);
       this.flames.push(f);
     }
+  }
+
+  /** What a strip car wears: supercharger with its intake hat, parachute pack and wheelie bars. */
+  private buildStripKit(body: SedanBody, shadows: boolean): void {
+    const L = this.def.dims.length, z = -0.235 * L, y = body.surface.topY(z) - 0.03, metal: BufferGeometry[] = [], dark: BufferGeometry[] = [], red: BufferGeometry[] = [];
+    // Rotor case, ribbed across, with the drive pulleys and belt in front of it.
+    dark.push(place(new BoxGeometry(0.44, 0.06, 0.62), 0, y + 0.02, z));
+    metal.push(place(new BoxGeometry(0.3, 0.15, 0.48), 0, y + 0.115, z));
+    for (let i = 0; i < 9; i++) metal.push(place(new BoxGeometry(0.325, 0.13, 0.014), 0, y + 0.118, z - 0.2 + i * 0.05));
+    for (const [py, r] of [[0.1, 0.07], [-0.02, 0.05]]) metal.push(place(new CylinderGeometry(r, r, 0.07, 24), 0, y + py, z - 0.3, Math.PI / 2));
+    dark.push(place(new BoxGeometry(0.135, 0.15, 0.05), 0, y + 0.045, z - 0.3));
+    // Intake hat: a wedge with three round butterflies facing the wind.
+    metal.push(place(new BoxGeometry(0.34, 0.03, 0.42), 0, y + 0.205, z), place(new CylinderGeometry(0.17, 0.2, 0.36, 4, 1).rotateY(Math.PI / 4).rotateX(-Math.PI / 2).scale(1.25, 0.5, 1), 0, y + 0.285, z));
+    for (const x of [-0.115, 0, 0.115]) {
+      metal.push(place(new TorusGeometry(0.05, 0.009, 8, 22), x, y + 0.285, z - 0.19));
+      red.push(place(new CylinderGeometry(0.047, 0.047, 0.006, 20), x, y + 0.285, z - 0.186, Math.PI / 2 - 0.25));
+    }
+    // Parachute in its bag, hung on the tail, and the release cable.
+    const ty = body.rearChinY + 0.33, tz = body.tailZ(0.38, ty);
+    red.push(place(new CapsuleGeometry(0.085, 0.13, 6, 16), 0.42, ty, tz + 0.13, Math.PI / 2));
+    dark.push(place(new BoxGeometry(0.2, 0.2, 0.03), 0.42, ty, tz + 0.02), place(new TorusGeometry(0.087, 0.008, 6, 20), 0.42, ty, tz + 0.11), place(new TorusGeometry(0.087, 0.008, 6, 20), 0.42, ty, tz + 0.18));
+    // Wheelie bars: two long struts with a small wheel each.
+    const back = L / 2, low = 0.17;
+    for (const s of [-1, 1]) {
+      const strut = (y0: number, y1: number) => { const len = Math.hypot(0.95, y1 - y0); return place(new CylinderGeometry(0.014, 0.014, len, 10), s * 0.27, (y0 + y1) / 2, back + 0.225, Math.PI / 2 + Math.atan2(y0 - y1, 0.95)); };
+      metal.push(strut(0.27, low), strut(0.42, low + 0.015));
+      dark.push(place(new CylinderGeometry(0.06, 0.06, 0.035, 20), s * 0.27, 0.075 + 0.045, back + 0.71, 0, 0, Math.PI / 2));
+    }
+    metal.push(place(new CylinderGeometry(0.012, 0.012, 0.54, 10), 0, low, back + 0.66, 0, 0, Math.PI / 2));
+    this.add(this.chassis, merge(metal), chrome, shadows);
+    this.add(this.chassis, merge(dark), trim, shadows);
+    this.add(this.chassis, merge(red), this.mat(new MeshStandardMaterial({ color: 0xb3161c, roughness: 0.6 })), shadows);
   }
 
   private buildSpoiler(b: Kit, v: VisualTuning, shadows: boolean): void {

@@ -65,8 +65,8 @@ export class AudioManager {
 
   setTunnel(on: boolean): void { this.tunnelSend.gain.setTargetAtTime(on ? 0.4 : 0, this.ctx.currentTime, 0.12); }
 
-  private burst(out: AudioNode, o: { type: BiquadFilterType; freq: number; to?: number; q?: number; gain: number; time: number; attack?: number }): void {
-    const { ctx } = this, t = ctx.currentTime, src = ctx.createBufferSource(), f = ctx.createBiquadFilter(), g = ctx.createGain();
+  private burst(out: AudioNode, o: { type: BiquadFilterType; freq: number; to?: number; q?: number; gain: number; time: number; attack?: number; delay?: number }): void {
+    const { ctx } = this, t = ctx.currentTime + (o.delay ?? 0), src = ctx.createBufferSource(), f = ctx.createBiquadFilter(), g = ctx.createGain();
     src.buffer = this.noise;
     src.loop = true;
     f.type = o.type; f.Q.value = o.q ?? 0.8;
@@ -93,14 +93,22 @@ export class AudioManager {
     osc.stop(t + time + 0.05);
   }
 
-  shift(up: boolean, turbo: number): void {
-    this.tone(this.engineBus, 'triangle', 150, 55, 0.4, 0.09);
-    this.burst(this.engineBus, { type: 'bandpass', freq: 1500, to: 500, gain: 0.22, time: 0.07 });
-    if (up && turbo > 0.1) this.burst(this.engineBus, { type: 'bandpass', freq: 3400, to: 1100, q: 2.2, gain: 0.3 * turbo, time: 0.3, attack: 0.02 });
+  /** @param growl a big engine has a heavier gearbox */
+  shift(up: boolean, turbo: number, growl: number): void {
+    const k = 1 - growl * 0.35;
+    this.tone(this.engineBus, 'triangle', 165 * k, 55 * k, 0.3 + growl * 0.15, 0.09);
+    this.burst(this.engineBus, { type: 'bandpass', freq: 1700 * k, to: 500, gain: 0.2, time: 0.07 });
+    if (!up || turbo < 0.1) return;
+    // The blow-off valve: one sigh, then the flutter of what is left.
+    this.burst(this.engineBus, { type: 'bandpass', freq: 3600, to: 1200, q: 2.2, gain: 0.3 * turbo, time: 0.28, attack: 0.02 });
+    for (let i = 0; i < 4; i++) this.burst(this.engineBus, { type: 'bandpass', freq: 2300 - i * 260, q: 3, gain: 0.13 * turbo * (1 - i * 0.2), time: 0.045, attack: 0.008, delay: 0.1 + i * 0.045 });
   }
-  backfire(): void {
-    this.burst(this.engineBus, { type: 'lowpass', freq: 1700, to: 220, gain: 0.95, time: 0.13 });
-    this.tone(this.engineBus, 'square', 120, 45, 0.25, 0.08);
+  /** @param k size of the bang, 0..1 */
+  backfire(k = 1, growl = 0.5): void {
+    const f = (1.25 - growl * 0.45) * (0.88 + Math.random() * 0.24);
+    this.burst(this.engineBus, { type: 'lowpass', freq: 2100 * f, to: 240, gain: 0.95 * k, time: 0.06 + 0.08 * k });
+    this.burst(this.engineBus, { type: 'bandpass', freq: 1150 * f, q: 2.5, gain: 0.5 * k, time: 0.05 });
+    this.tone(this.engineBus, 'sine', 150 * f, 45, 0.4 * k, 0.09);
   }
   handbrake(): void {
     for (let i = 0; i < 3; i++) this.tone(this.sfxBus, 'square', 1900 - i * 150, 900, 0.05, 0.02, i * 0.028);
@@ -115,10 +123,13 @@ export class AudioManager {
     const t = this.ctx.currentTime;
     if (strength < 1 || t - this.lastHit < 0.08) return;
     this.lastHit = t;
-    const k = Math.min(1, strength / 14);
-    this.tone(this.sfxBus, 'sine', 130, 34, 0.35 + k * 0.7, 0.22 + k * 0.2);
-    this.burst(this.sfxBus, { type: 'lowpass', freq: 1600 + k * 3800, to: 260, gain: 0.3 + k * 0.8, time: 0.14 + k * 0.35 });
-    if (k > 0.3) this.burst(this.sfxBus, { type: 'bandpass', freq: 3900, to: 2300, q: 7, gain: 0.5 * k, time: 0.45 });
+    const k = Math.min(1, strength / 14), vary = 0.85 + Math.random() * 0.3;
+    this.tone(this.sfxBus, 'sine', 130 * vary, 34, 0.35 + k * 0.7, 0.22 + k * 0.2);
+    this.burst(this.sfxBus, { type: 'lowpass', freq: (1600 + k * 3800) * vary, to: 260, gain: 0.3 + k * 0.8, time: 0.14 + k * 0.35 });
+    // Sheet metal rings at notes that do not fit together.
+    if (k > 0.15) for (const f of [410, 677, 1130, 1790]) this.tone(this.sfxBus, 'triangle', f * vary, f * vary * 0.93, 0.07 * k, 0.1 + k * 0.28);
+    if (k > 0.3) this.burst(this.sfxBus, { type: 'bandpass', freq: 3900 * vary, to: 2300, q: 7, gain: 0.5 * k, time: 0.45 });
+    if (k > 0.6) for (let i = 0; i < 5; i++) this.burst(this.sfxBus, { type: 'bandpass', freq: 4200 + Math.random() * 4200, q: 14, gain: 0.55 * k, time: 0.06 + Math.random() * 0.1, delay: 0.05 + Math.random() * 0.32 });
   }
   nitroStart(): void {
     this.burst(this.sfxBus, { type: 'highpass', freq: 500, to: 3200, gain: 0.5, time: 0.55, attack: 0.04 });
