@@ -150,6 +150,7 @@ export class VehiclePhysics {
   /** -1 reverse, 0 neutral, 1.. forward. */
   gear = 1;
   shiftTimer = 0;
+  /** Direction of the last gear change. The sound reads and clears it: a frame may cover several steps, or none. */
   justShifted = 0;
   steer = 0;
   driftAmount = 0;
@@ -477,7 +478,6 @@ export class VehiclePhysics {
     const { spec, mods } = this;
     this.nitroActive = input.nitro && input.throttle > 0.1 && this.gear > 0 && !this.frozen;
     if (this.frozen) return { force: 0, brake: 1 };
-    this.justShifted = 0;
     let throttle = input.throttle, brake = input.brake;
 
     // Holding the brake at a standstill selects reverse, holding throttle selects first again.

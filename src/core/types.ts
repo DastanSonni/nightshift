@@ -100,7 +100,16 @@ export interface EngineSound {
   growl: number;
   /** Sharp edge of a free exhaust, 0..1. */
   rasp: number;
+  /** What the silencer lets through at full throttle, Hz: low is muffled, high is an open pipe. */
+  lid: number;
+  /** Roar of the intake, 0..1, and the note its trumpets are tuned to, Hz. */
+  intake: number;
+  honk: number;
+  /** Whistle and blow-off of the turbo, 0..1, and how the air escapes: in chuffs or in one soft sigh. */
   turbo: number;
+  valve?: 'flutter' | 'sigh';
+  /** Brings every car to the same loudness; measured, see tests/audio.test.ts. */
+  level: number;
   /** Whine of a belt-driven supercharger, 0..1. */
   charger?: number;
   /** How readily it crackles when the gas is lifted, 0..1. */

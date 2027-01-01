@@ -27,7 +27,7 @@ function slopes(f: Field, p: number[]): number[] {
 export function exportCar(id: CarId): object {
   const { dims } = CARS[id];
   SedanBody.recording = true;
-  const b = new SedanBody(DESIGNS[id]!, dims, CELL), s = b.surface, L = s.L, skin = polygonise(s.field, [s.W + 0.14, 1.56, L / 2 + 0.06], 0.1, CELL);
+  const b = new SedanBody(DESIGNS[id]!, dims, CELL).finish(), s = b.surface, L = s.L, skin = polygonise(s.field, [s.W + 0.14, 1.56, L / 2 + 0.06], 0.1, CELL);
   const deck = (x: number, z: number) => s.cast('top', x, z).y, low = (x: number) => Math.min(deck(x, zw - 0.095), deck(x, zw + 0.095)), zw = L / 2 - 0.27, half = Math.min(s.cast('top', 9, L / 2 - 0.2).x, s.W * 0.86);
   let foot = half * 0.9;
   while (foot > 0.4 && low(foot + 0.03) < deck(0, zw) - 0.07) foot -= 0.01;

@@ -8,8 +8,8 @@ const MINOR = [0, 2, 3, 5, 7, 8, 10];
 const FORM = ['intro', 'verse', 'verse', 'build', 'chorus', 'chorus', 'break', 'verse', 'verse', 'build', 'chorus', 'chorus', 'chorus', 'chorus', 'outro'] as const;
 type Part = (typeof FORM)[number];
 const FADE = 2.6;
-/** Seconds of notes kept ready. */
-const AHEAD = 0.25;
+/** Seconds of notes kept ready: a busy moment shorter than this is not heard. */
+const AHEAD = 0.6;
 
 interface Note { step: number; length: number }
 function parse(bars: string[]): Map<number, Note>[] {

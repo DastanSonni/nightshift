@@ -90,6 +90,9 @@ const FINISH = /* glsl */ `
     gl_FragColor.rgb += (hash(gl_FragCoord.xy + 7.) - .5) * .014;
   }`;
 
+/** Whether the scene goes through a buffer of its own; without one it is drawn straight to the screen, and its shaders differ. */
+export const needsBuffer = (q: QualityProfile): boolean => q.bloom || q.screenFx || q.msaa > 0;
+
 /** The glow starts at a quarter of the picture's size: it is a blur, nobody sees its pixels. */
 const BLOOM = 0.28, LEVELS = 4;
 
@@ -131,7 +134,7 @@ export class PostFX {
 
   configure(q: QualityProfile, width: number, height: number): void {
     const pr = this.renderer.getPixelRatio(), w = Math.max(1, Math.floor(width * pr)), h = Math.max(1, Math.floor(height * pr));
-    const key = `${q.bloom}:${q.screenFx}:${q.msaa}`, on = q.bloom || q.screenFx || q.msaa > 0;
+    const key = `${q.bloom}:${q.screenFx}:${q.msaa}`, on = needsBuffer(q);
     if (key !== this.key) {
       this.key = key;
       this.free();

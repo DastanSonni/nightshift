@@ -104,7 +104,7 @@ TypeScript, [Three.js](https://threejs.org), [Rapier](https://rapier.rs) and Web
 | `src/track` | `TrackPath` (the curve), `TrackBuilder`, `TrackManager`, scenery, terrain |
 | `src/garage` | `GarageScene`, `TuningSystem`, `ProgressionSystem` |
 | `src/fx` | Weather, particles, skid marks, wet reflections, post-processing |
-| `src/audio` | `AudioManager`, `VehicleAudio`, `Music` |
+| `src/audio` | `AudioManager`, `VehicleAudio`, `Music`; the cars are played live in the audio thread by `EngineVoice` and `ChassisVoice` (hear them all at `/dev/sound.html` with the dev server on) |
 | `src/ui` | `UIManager`, screens, HUD, styles |
 | `src/data` | Cars, tracks, parts, career, quality presets. Start here to rebalance the game |
 

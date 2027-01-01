@@ -12,7 +12,7 @@ export const CARS: Record<CarId, CarDef> = {
       drift: { driftGrip: 0.9, rearGrip: 0.62, frontGrip: 1.04, handbrake: 1.0, angle: 0.7, countersteer: 1.2, rotationResistance: 0.85, recovery: 2.7 },
     },
     dims: { length: 4.12, width: 1.68, wheelbase: 2.42, axleOffset: 0.03, trackWidth: 1.44, wheelRadius: 0.305, wheelWidth: 0.21 },
-    sound: { layout: 'i4', pipe: 1.75, header: 0.42, voice: [310, 1750], growl: 0.25, rasp: 0.85, turbo: 0, pops: 0.35 },
+    sound: { layout: 'i4', pipe: 1.75, header: 0.42, voice: [340, 1500], growl: 0.25, rasp: 0.85, lid: 6200, intake: 0.9, honk: 520, turbo: 0, level: 0.19, pops: 0.35 },
   },
   kaze: {
     id: 'kaze', name: 'Kaze R', cls: 'drift', kind: 'Japanese sports coupe',
@@ -25,7 +25,7 @@ export const CARS: Record<CarId, CarDef> = {
       drift: { driftGrip: 0.93, rearGrip: 0.68, frontGrip: 1.04, handbrake: 0.95, angle: 0.61, countersteer: 1.05, rotationResistance: 1, recovery: 3.2 },
     },
     dims: { length: 4.46, width: 1.84, wheelbase: 2.6, axleOffset: 0.05, trackWidth: 1.56, wheelRadius: 0.33, wheelWidth: 0.26 },
-    sound: { layout: 'i6', pipe: 2.1, header: 0.5, voice: [240, 1250], growl: 0.3, rasp: 0.55, turbo: 0.85, pops: 0.7 },
+    sound: { layout: 'i6', pipe: 2.1, header: 0.38, voice: [255, 1050], growl: 0.2, rasp: 0.5, lid: 4300, intake: 0.25, honk: 430, turbo: 0.85, valve: 'flutter', level: 0.19, pops: 0.7 },
   },
   brute: {
     id: 'brute', name: 'Brute 427', cls: 'drag', kind: 'American muscle car',
@@ -38,7 +38,7 @@ export const CARS: Record<CarId, CarDef> = {
       drift: { driftGrip: 0.91, rearGrip: 0.56, frontGrip: 1.0, handbrake: 1.05, angle: 0.68, countersteer: 1.0, rotationResistance: 1.15, recovery: 2.1 },
     },
     dims: { length: 4.82, width: 1.94, wheelbase: 2.76, axleOffset: 0.1, trackWidth: 1.62, wheelRadius: 0.345, wheelWidth: 0.29 },
-    sound: { layout: 'v8cross', pipe: 2.7, header: 0.62, voice: [125, 620], growl: 1, rasp: 0.45, turbo: 0, pops: 0.5 },
+    sound: { layout: 'v8cross', pipe: 2.7, header: 0.62, voice: [120, 640], growl: 1, rasp: 0.65, lid: 4600, intake: 0.4, honk: 260, turbo: 0, level: 0.27, pops: 0.5 },
   },
   vanta: {
     id: 'vanta', name: 'Vanta GT', cls: 'street', kind: 'Modern supercar',
@@ -51,7 +51,7 @@ export const CARS: Record<CarId, CarDef> = {
       drift: { driftGrip: 0.93, rearGrip: 0.74, frontGrip: 1.08, handbrake: 0.9, angle: 0.56, countersteer: 1.1, rotationResistance: 0.95, recovery: 3.3 },
     },
     dims: { length: 4.56, width: 1.98, wheelbase: 2.68, axleOffset: 0, trackWidth: 1.68, wheelRadius: 0.345, wheelWidth: 0.3 },
-    sound: { layout: 'v10', pipe: 1.45, header: 0.36, voice: [420, 2300], growl: 0.3, rasp: 1, turbo: 0, pops: 0.8 },
+    sound: { layout: 'v10', pipe: 1.3, header: 0.2, voice: [480, 2400], growl: 0.15, rasp: 1, lid: 8000, intake: 0.7, honk: 850, turbo: 0, level: 0.18, pops: 0.8 },
   },
   tsuki: {
     id: 'tsuki', name: 'Tsuki GT-4', cls: 'drift', kind: 'Japanese street sedan',
@@ -64,7 +64,7 @@ export const CARS: Record<CarId, CarDef> = {
       drift: { driftGrip: 0.95, rearGrip: 0.62, frontGrip: 1.08, handbrake: 1.05, angle: 0.74, countersteer: 1.25, rotationResistance: 0.9, recovery: 2.8 },
     },
     dims: { length: 4.5, width: 1.8, wheelbase: 2.68, axleOffset: 0.0, trackWidth: 1.54, wheelRadius: 0.335, wheelWidth: 0.25 },
-    sound: { layout: 'v6', pipe: 1.95, header: 0.34, voice: [290, 1500], growl: 0.6, rasp: 0.65, turbo: 1, pops: 0.6 },
+    sound: { layout: 'v6', pipe: 1.6, header: 0.3, voice: [300, 1550], growl: 0.65, rasp: 0.75, lid: 5200, intake: 0.35, honk: 640, turbo: 1, valve: 'flutter', level: 0.24, pops: 0.6 },
   },
   haneul: {
     id: 'haneul', name: 'Haneul GT', cls: 'street', kind: 'Korean sport sedan',
@@ -77,7 +77,7 @@ export const CARS: Record<CarId, CarDef> = {
       drift: { driftGrip: 0.95, rearGrip: 0.73, frontGrip: 1.04, handbrake: 0.9, angle: 0.55, countersteer: 1.0, rotationResistance: 1.05, recovery: 3.6 },
     },
     dims: { length: 4.72, width: 1.88, wheelbase: 2.86, axleOffset: 0.02, trackWidth: 1.62, wheelRadius: 0.35, wheelWidth: 0.26 },
-    sound: { layout: 'v6', pipe: 2.3, header: 0.55, voice: [165, 880], growl: 0.35, rasp: 0.3, turbo: 0.5, pops: 0.25 },
+    sound: { layout: 'v6', pipe: 2.4, header: 0.55, voice: [165, 700], growl: 0.25, rasp: 0.25, lid: 2500, intake: 0.1, honk: 380, turbo: 0.5, valve: 'sigh', level: 0.32, pops: 0.25 },
   },
   bison: {
     id: 'bison', name: 'Bison 454', cls: 'drag', kind: 'American muscle sedan',
@@ -90,7 +90,7 @@ export const CARS: Record<CarId, CarDef> = {
       drift: { driftGrip: 0.92, rearGrip: 0.58, frontGrip: 1.0, handbrake: 1.08, angle: 0.65, countersteer: 0.95, rotationResistance: 1.5, recovery: 2.2 },
     },
     dims: { length: 5.0, width: 1.98, wheelbase: 2.98, axleOffset: -0.02, trackWidth: 1.66, wheelRadius: 0.362, wheelWidth: 0.3 },
-    sound: { layout: 'v8cross', pipe: 3.1, header: 0.74, voice: [95, 480], growl: 0.85, rasp: 0.25, turbo: 0, pops: 0.3 },
+    sound: { layout: 'v8cross', pipe: 3.7, header: 0.9, voice: [75, 290], growl: 0.75, rasp: 0.15, lid: 1700, intake: 0.3, honk: 200, turbo: 0, level: 0.38, pops: 0.3 },
   },
   adler: {
     id: 'adler', name: 'Adler V8 T', cls: 'street', kind: 'German performance sedan',
@@ -103,7 +103,7 @@ export const CARS: Record<CarId, CarDef> = {
       drift: { driftGrip: 0.98, rearGrip: 0.78, frontGrip: 1.05, handbrake: 0.9, angle: 0.55, countersteer: 0.95, rotationResistance: 1.15, recovery: 4.0 },
     },
     dims: { length: 4.86, width: 1.93, wheelbase: 2.93, axleOffset: 0.0, trackWidth: 1.66, wheelRadius: 0.36, wheelWidth: 0.28 },
-    sound: { layout: 'v8cross', pipe: 2.2, header: 0.5, voice: [180, 980], growl: 0.55, rasp: 0.5, turbo: 0.6, pops: 0.85 },
+    sound: { layout: 'v8cross', pipe: 2, header: 0.3, voice: [230, 1150], growl: 0.35, rasp: 0.55, lid: 4200, intake: 0.1, honk: 420, turbo: 0.75, valve: 'sigh', level: 0.2, pops: 0.85 },
   },
   velluto: {
     id: 'velluto', name: 'Velluto Q', cls: 'street', kind: 'Italian grand tourer',
@@ -116,7 +116,7 @@ export const CARS: Record<CarId, CarDef> = {
       drift: { driftGrip: 0.96, rearGrip: 0.7, frontGrip: 1.07, handbrake: 0.95, angle: 0.6, countersteer: 1.15, rotationResistance: 1.0, recovery: 3.3 },
     },
     dims: { length: 4.94, width: 1.92, wheelbase: 2.96, axleOffset: 0.03, trackWidth: 1.64, wheelRadius: 0.36, wheelWidth: 0.28 },
-    sound: { layout: 'v8flat', pipe: 1.6, header: 0.4, voice: [350, 1950], growl: 0.35, rasp: 0.8, turbo: 0.25, pops: 0.6 },
+    sound: { layout: 'v8flat', pipe: 1.5, header: 0.25, voice: [390, 1800], growl: 0.2, rasp: 0.8, lid: 6500, intake: 0.5, honk: 720, turbo: 0.25, valve: 'sigh', level: 0.23, pops: 0.6 },
   },
   blitz: {
     id: 'blitz', name: 'Blitz 1320', cls: 'drag', kind: 'Pro street drag car',
@@ -129,7 +129,7 @@ export const CARS: Record<CarId, CarDef> = {
       drift: { driftGrip: 1.0, rearGrip: 0.6, frontGrip: 1.04, handbrake: 1.0, angle: 0.69, countersteer: 1.12, rotationResistance: 1.03, recovery: 2.5 },
     },
     dims: { length: 4.74, width: 1.9, wheelbase: 2.86, axleOffset: 0.02, trackWidth: 1.56, wheelRadius: 0.35, wheelWidth: 0.37, frontWheelWidth: 0.17 },
-    sound: { layout: 'v8cross', pipe: 0.95, header: 0.8, voice: [145, 1350], growl: 1, rasp: 1, turbo: 0, charger: 1, pops: 1 },
+    sound: { layout: 'v8cross', pipe: 0.7, header: 0.85, voice: [140, 1250], growl: 1, rasp: 1, lid: 7500, intake: 0, honk: 300, turbo: 0, charger: 1, level: 0.26, pops: 1 },
     stripped: true,
   },
 };

@@ -1,15 +1,19 @@
 import {
   ACESFilmicToneMapping, BackSide, BoxGeometry, Color, Mesh, MeshBasicMaterial, PCFShadowMap, PerspectiveCamera, PMREMGenerator, Scene,
-  ShaderMaterial, SphereGeometry, Vector3, WebGLRenderer,
+  ShaderMaterial, SphereGeometry, Vector3, WebGLRenderer, WebGLRenderTarget,
 } from 'three';
 import type { Texture } from 'three';
 import { AUTO_GRAPHICS, profileFor, type QualityProfile } from '../data/quality';
-import { PostFX } from '../fx/PostFX';
+import { needsBuffer, PostFX } from '../fx/PostFX';
 import { DRY, WetReflection } from '../fx/WetReflection';
 import { renderScale } from './renderScale';
 import type { GraphicsSettings, Quality } from './types';
 
 const EXPOSURE = 1.12;
+/** Longest wait for shaders to compile in the background, ms. After that the next frame compiles the rest. */
+const COMPILE_LIMIT = 8000;
+/** Stands in for the real buffer while compiling: a shader only cares whether there is one. */
+const SOME_BUFFER = new WebGLRenderTarget(1, 1);
 
 export type EnvironmentId = 'city' | 'mountain' | 'industrial' | 'dusk' | 'garage';
 
@@ -82,6 +86,18 @@ export class SceneManager {
     this.post.sharpen = Math.min(0.6, Math.max(0, short) * 2);
     this.mirror.configure(p.reflection, w * pr, h * pr);
     this.post.configure(this.studio && this.canGrade ? { ...p, bloom: true, screenFx: true, msaa: Math.max(p.msaa, 2) } : p, w, h);
+  }
+
+  /** Get the scene's shaders ready for a quality level, in the background. The picture goes on meanwhile. */
+  async compile(q = this.quality): Promise<void> {
+    const { renderer } = this, p = profileFor(q, this.graphics), target = renderer.getRenderTarget(), shadows = renderer.shadowMap.enabled;
+    renderer.shadowMap.enabled = p.shadowSize > 0;
+    renderer.setRenderTarget(needsBuffer(p) ? SOME_BUFFER : null);
+    renderer.compile(this.scene, this.camera);
+    renderer.setRenderTarget(target);
+    renderer.shadowMap.enabled = shadows;
+    const end = performance.now() + COMPILE_LIMIT;
+    while (performance.now() < end && !renderer.info.programs!.every((x) => (x as unknown as { isReady(): boolean }).isReady())) await new Promise((r) => setTimeout(r, 20));
   }
 
   /** Whether the effects have the buffers they draw into. */
