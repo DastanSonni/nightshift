@@ -48,7 +48,7 @@ Open the address Vite prints, usually http://localhost:5173.
 | W / S | Gas / brake and reverse | Triggers |
 | A / D | Steer | Left stick |
 | Space | Handbrake | A |
-| Shift | Nitro | RB or X |
+| Shift | Nitro, presses the gas as well | RB or X |
 | C | Change camera | Y |
 | R | Back to the road | Back |
 | Esc | Pause | Start |
@@ -125,7 +125,7 @@ npm install
 npm run dev
 ```
 
-Управление: W/S газ и тормоз, A/D руль, пробел ручник, Shift нитро, C камера, R вернуться на дорогу, Esc пауза. Поддерживаются геймпад и сенсорный экран.
+Управление: W/S газ и тормоз, A/D руль, пробел ручник, Shift нитро (сам жмёт газ), C камера, R вернуться на дорогу, Esc пауза. Поддерживаются геймпад и сенсорный экран.
 
 **Как дрифтить:** начните поворот, коротко дёрните ручник и держите газ. Газ держит занос, руль меняет угол. Чтобы выйти, отпустите руль и оставьте газ: машина выровняется примерно за секунду. Очки засчитаются, когда она поедет прямо; удар или разворот их сжигает.
 

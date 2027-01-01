@@ -89,9 +89,8 @@ export class InputManager {
       this.padEdges(pad, dt);
     }
     c.steer = analog ? damp(c.steer, steer, 14 * this.sensitivity, dt) : rampSteer(c.steer, steer, speed, this.sensitivity, dt);
-    rampPedals(c, gas, brake, dt);
+    rampPedals(c, gas, brake, nitro, dt);
     c.handbrake = hand;
-    c.nitro = nitro;
   }
 
   private padEdges(pad: Gamepad, dt: number): void {

@@ -3,6 +3,7 @@ import type { PhotoCamera } from '../photo/PhotoCamera';
 import { DISTANCE, FOV, TILT } from '../photo/PhotoCamera';
 import type { WeatherId } from '../core/types';
 import { h } from './dom';
+import { iconButton, type IconName } from './icons';
 import type { Screen } from './UIManager';
 
 export type Tone = 'natural' | 'warm' | 'cold' | 'mono';
@@ -62,8 +63,8 @@ export function photoScreen(o: {
       o.effects ? choice('Colour', [['natural', 'Natural'], ['warm', 'Warm'], ['cold', 'Cold'], ['mono', 'Mono']], () => look.tone, (v) => { look.tone = v; }) : null),
   };
   let tab: Tab = 'camera', hidden = false, woke = false;
-  const names: [Tab, string][] = [['camera', 'Camera'], ['scene', 'Scene'], ['light', 'Light']];
-  const tabs = names.map(([id, name]) => h('button', { 'data-first': id === tab || undefined, onclick: act(() => { tab = id; }) }, name));
+  const names: [Tab, IconName, string][] = [['camera', 'camera', 'Camera'], ['scene', 'moon', 'Scene'], ['light', 'sun', 'Light']];
+  const tabs = names.map(([id, sign, name]) => iconButton(sign, name, act(() => { tab = id; }), '', { 'data-first': id === tab || undefined }));
   syncs.push(() => names.forEach(([id], i) => { tabs[i].setAttribute('aria-pressed', String(id === tab)); groups[id].hidden = id !== tab; }));
 
   const hide = () => {
@@ -84,7 +85,7 @@ export function photoScreen(o: {
     h('p', { class: 'replay-tag' }, 'Photo mode', h('small', null, o.touch ? 'Drag to look around, two fingers to move and zoom' : 'Drag to look around, right-drag or WASD to move, Q and E for height, wheel for distance')),
     h('div', { class: 'replay-bar' }, Object.values(groups),
       h('div', { class: 'replay-row' }, h('div', { class: 'replay-views photo-tabs', role: 'group', 'aria-label': 'Settings' }, tabs),
-        h('button', { class: 'go', onclick: () => o.save() }, 'SAVE PHOTO'), h('button', { class: 'plain', onclick: hide }, 'HIDE'), h('button', { class: 'plain', onclick: o.exit }, 'BACK'))));
+        iconButton('save', 'Save photo', () => o.save(), 'main'), iconButton('hide', 'Hide controls', hide), iconButton('back', 'Back', o.exit))));
   sync();
   return {
     el, reveal, update: sync,
