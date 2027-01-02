@@ -156,6 +156,7 @@ export class ChassisVoice {
   private clod = 0;
   private bump = 0;
   private drop = 0;
+  private patting = 0;
   private count = 0;
 
   /** @param full the player's own car; of the others only the tyres are heard */
@@ -167,7 +168,7 @@ export class ChassisVoice {
     this.road = new Biquad('low', 160, 0.8, sr);
     this.patter = new Biquad('band', 750, 0.6, sr);
     this.wind = [0, 1].map(() => new Biquad('low', 300, 0.6, sr));
-    this.spray = new Biquad('band', 3200, 0.45, sr);
+    this.spray = new Biquad('band', 1300, 0.6, sr);
     this.grass = [new Biquad('band', 520, 0.5, sr), new Biquad('low', 1500, 0.6, sr)];
     this.clods = new Biquad('low', 210, 0.9, sr);
     this.jet = new Biquad('band', 780, 0.8, sr);
@@ -179,7 +180,7 @@ export class ChassisVoice {
     this.crunch = new Biquad('low', 2600, 0.6, sr);
     this.echo = new Float32Array(8192 * Math.ceil(sr / 48000));
     this.taps = [0.013, 0.029, 0.053, 0.097, 0.017, 0.037, 0.067, 0.113].map((t) => Math.round(t * sr));
-    this.roof = new Biquad('band', 2600, 0.5, sr);
+    this.roof = new Biquad('low', 1400, 0.6, sr);
   }
 
   render(left: Float32Array, right: Float32Array, x: ChassisInput): void {
@@ -193,7 +194,7 @@ export class ChassisVoice {
     for (const w of this.wind) w.tune(170 + v * 11 * (1 + 0.25 * this.gust));
     this.jet.tune(700 + 260 * now.nitro);
     const tarmac = roll * (1 - now.offroad), gravel = now.offroad * smoothstep(1, 22, v), clods = (gravel * (3 + v * 0.5)) / sr, drops = (now.rain * 420) / sr;
-    const air = smoothstep(16, 88, v), slow = ease(0.25, sr), calm = ease(0.12, sr), clodFall = Math.exp(-1 / (0.03 * sr)), knock = ease(0.006, sr), scraped = ease(x.scrape > now.scrape ? 0.05 : 0.2, sr), dropFall = Math.exp(-1 / (0.0007 * sr));
+    const air = smoothstep(16, 88, v), slow = ease(0.25, sr), calm = ease(0.12, sr), clodFall = Math.exp(-1 / (0.03 * sr)), knock = ease(0.006, sr), scraped = ease(x.scrape > now.scrape ? 0.05 : 0.2, sr), dropFall = Math.exp(-1 / (0.006 * sr)), pat = ease(0.002, sr);
     if (x.blows !== this.blows) {
       const k = x.blows % 1, fresh = this.smash < 0.15 || k > this.blow * this.smash;
       if (Math.floor(x.blows) !== Math.floor(this.blows) && fresh) { this.blow = k; this.smash = this.thud = 1; }
@@ -230,7 +231,13 @@ export class ChassisVoice {
         mid += crash;
         near += crash * 0.6;
       }
-      if (now.rain > 0.001) { if (Math.abs(a) < drops) this.drop = 0.3 + 0.7 * Math.abs(b); this.drop *= dropFall; mid += this.roof.run(b * (0.14 + this.drop)) * now.rain * 0.3; }
+      if (now.rain > 0.001) {
+        // A drop swells in a moment instead of starting with a jump: hundreds of jumps a second are a crackle, not rain.
+        if (Math.abs(a) < drops) this.drop = 0.3 + 0.7 * Math.abs(b);
+        this.drop *= dropFall;
+        this.patting += (this.drop - this.patting) * pat;
+        mid += this.roof.run(b * (0.3 + 0.5 * this.patting)) * now.rain * 0.17;
+      }
       const w = air * 0.33 * (1 + 0.35 * this.gust);
       // Only what is loud and close comes back: slides and blows, not the road or the wind.
       this.far += (near - this.far) * dull;
