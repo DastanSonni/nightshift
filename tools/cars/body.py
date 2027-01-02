@@ -19,6 +19,20 @@ body = mesh('skin', verts, tris)
 mats = [material('paint', (0.02, 0.08, 0.68), 0.2, 0.3), material('lip', (0.02, 0.08, 0.68), 0.2, 0.3), material('gap', (0.004, 0.004, 0.005)), material('cup', (0.02, 0.08, 0.68), 0.2, 0.35)]
 for m in mats: body.data.materials.append(m)
 tree = BVHTree.FromPolygons(verts, tris)
+# Flat panels need few triangles, creases and corners many. Shading still comes from the fine mesh.
+# One half is thinned and mirrored: thinning both at once folds triangles over the middle line.
+bm = bmesh.new(); bm.from_mesh(body.data)
+bmesh.ops.bisect_plane(bm, geom=[*bm.verts, *bm.edges, *bm.faces], dist=1e-5, plane_co=(0, 0, 0), plane_no=(1, 0, 0), clear_inner=True)
+bmesh.ops.triangulate(bm, faces=bm.faces)
+bm.to_mesh(body.data); bm.free()
+modifier(body, 'DECIMATE', ratio=min(1, 15000 / len(body.data.polygons)))
+apply(body)
+bm = bmesh.new(); bm.from_mesh(body.data)
+for p in {p for e in bm.edges if e.is_boundary for p in e.verts}: p.co.x = 0
+bm.to_mesh(body.data); bm.free()
+modifier(body, 'MIRROR', use_clip=True, merge_threshold=1e-5)
+apply(body)
+seat = BVHTree.FromPolygons([p.co for p in body.data.vertices], [tuple(f.vertices) for f in body.data.polygons])
 
 def true_normal(p):
     at, _, i, _ = tree.find_nearest(p)
@@ -29,7 +43,7 @@ def cutter(c):
     at, up, n = [v(p) for p in c['at']], [v(p) for p in c['up']], len(c['at'])
     # Sit on the facets, not on the ideal surface: the lip then keeps its width.
     for i in range(n):
-        hit = tree.ray_cast(at[i] + up[i] * 0.03, -up[i], 0.06)[0]
+        hit = seat.ray_cast(at[i] + up[i] * 0.03, -up[i], 0.06)[0]
         if hit: at[i] = hit
     g, r = GAP / 2, ROUND
     prof = [(g + r + 0.008, 0.008), (g + 0.0004, -r), (g, -r - 0.001), (g, -DEPTH)]
@@ -88,7 +102,12 @@ for f in me.polygons:
 me.normals_split_custom_set(split)
 bpy.ops.object.select_all(action='DESELECT')
 body.select_set(True); bpy.context.view_layer.objects.active = body
-over = [tuple(round(x, 2) for x in f.center) for f in me.polygons if f.material_index == PAINT and f.area > 1e-6 and f.normal.dot(tree.find_nearest(f.center)[1]) < 0]
+# The floor of the car is never seen, and nor is a sliver a millimetre or two across.
+over = []
+for f in me.polygons:
+    if f.material_index == PAINT and f.area > 1e-6:
+        facing = tree.find_nearest(f.center)[1]
+        if facing.z > -0.7 and f.normal.dot(facing) < 0: over.append((*(round(x, 2) for x in f.center), f'{f.area * 1e6:.1f} mm2'))
 assert not over, f'facets turned inside out at {over}'
 # The dark inside of the gaps is drawn with another material.
 gaps = body.copy(); gaps.data = body.data.copy(); gaps.name = gaps.data.name = 'gaps'

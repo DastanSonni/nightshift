@@ -96,11 +96,12 @@ export function carve(s: Soup, d: Field, fine: number): Soup {
   const size = (a: number, b: number) => Math.hypot(p[a * 3] - p[b * 3], p[a * 3 + 1] - p[b * 3 + 1], p[a * 3 + 2] - p[b * 3 + 2]);
   const part = (a: number, b: number, c: number, depth: number): void => {
     const va = value(a), vb = value(b), vc = value(c);
-    if (va > 0.12) { keep.push(a, b, c); return; }
     const low = Math.min(Math.abs(va), Math.abs(vb), Math.abs(vc)), mixed = va < 0 !== vb < 0 || vb < 0 !== vc < 0;
-    if (depth && (mixed || low < 0.02)) {
+    if (depth) {
+      // No point of a triangle is further from its nearest corner than 0.58 of its longest side: on the big ones that Blender
+      // leaves on flat panels, the cut may run through the middle and miss all three.
       const big = Math.max(size(a, b), size(b, c), size(c, a));
-      if (big > fine && (mixed || low < big * 0.4)) {
+      if (big > fine && (mixed || low < (big > fine * 4.4 ? big * 0.58 : Math.min(0.02, big * 0.4)))) {
         const ab = between(a, b, 0.5, 0), bc = between(b, c, 0.5, 0), ca = between(c, a, 0.5, 0);
         part(a, ab, ca, depth - 1); part(ab, b, bc, depth - 1); part(ca, bc, c, depth - 1); part(ab, bc, ca, depth - 1);
         return;
@@ -113,9 +114,23 @@ export function carve(s: Soup, d: Field, fine: number): Soup {
     (solo ? keep : gone).push(x, xy, xz);
     (solo ? gone : keep).push(xy, y, z, xy, z, xz);
   };
-  for (let i = 0; i < s.idx.length; i += 3) part(s.idx[i], s.idx[i + 1], s.idx[i + 2], 2);
-  s.idx = keep;
-  return { p, n, idx: gone, rim: new Set(shared[1].values()) };
+  for (let i = 0; i < s.idx.length; i += 3) part(s.idx[i], s.idx[i + 1], s.idx[i + 2], 5);
+  // Where a neighbour was split and this triangle was not, take over the new corner: otherwise light shows through the joint.
+  // On the coarsest meshes, drawn only far away, that could not be seen.
+  const stitch = (list: number[]): number[] => {
+    if (fine > 0.06) return list;
+    const out: number[] = [], add = (a: number, b: number, c: number): void => {
+      for (const [x, y, z] of [[a, b, c], [b, c, a], [c, a, b]]) {
+        const m = shared[0].get(x < y ? x * 4194304 + y : y * 4194304 + x);
+        if (m !== undefined) { add(x, m, z); add(m, y, z); return; }
+      }
+      out.push(a, b, c);
+    };
+    for (let i = 0; i < list.length; i += 3) add(list[i], list[i + 1], list[i + 2]);
+    return out;
+  };
+  s.idx = stitch(keep);
+  return { p, n, idx: stitch(gone), rim: new Set(shared[1].values()) };
 }
 
 /** The other way round: a finished mesh, ready to be carved. */
@@ -133,4 +148,20 @@ export function toGeometry(s: Soup): BufferGeometry {
   g.setAttribute('normal', new BufferAttribute(new Float32Array(n), 3));
   g.setIndex(new BufferAttribute(idx, 1));
   return g;
+}
+
+/** Slope of the body over the width of a grid cell. Taken at a point, it would jump from side to side along a crease and leave teeth in the reflections. */
+export function slopes(f: Field, p: number[], h: number): number[] {
+  const n: number[] = [];
+  for (let i = 0; i < p.length; i += 3) {
+    const [x, y, z] = [p[i], p[i + 1], p[i + 2]], g = [0, 0, 0];
+    for (const k of [h, h * 0.6]) {
+      g[0] += (f(x + k, y, z) - f(x - k, y, z)) / k;
+      g[1] += (f(x, y + k, z) - f(x, y - k, z)) / k;
+      g[2] += (f(x, y, z + k) - f(x, y, z - k)) / k;
+    }
+    const l = Math.hypot(...g) || 1;
+    n.push(g[0] / l, g[1] / l, g[2] / l);
+  }
+  return n;
 }

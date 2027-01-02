@@ -2,10 +2,14 @@ import { Vector3 } from 'three';
 import { clamp, lerp, smoothstep } from '../../core/math';
 import type { CarDims } from '../../core/types';
 import { Curve, type Pt } from './curves';
-import type { SedanDesign } from './design';
+import type { Form, SedanDesign } from './design';
 
-/** Smooth maximum: joins two surfaces with a round edge about `k` wide. */
-const smax = (a: number, b: number, k: number) => { const h = k - Math.abs(a - b); return h > 0 ? Math.max(a, b) + (h * h) / (4 * k) : Math.max(a, b); };
+/** Smooth maximum: joins two surfaces with a round edge about `k` wide and no jump in curvature, so that a reflection runs over the joint unbroken. */
+const blend = (a: number, b: number, k: number) => { const r = k * 1.5, h = Math.max(r - Math.abs(a - b), 0) / r; return Math.max(a, b) + (h * h * h * r) / 6; };
+/** Zero below nothing, x above it, with a corner of radius r. */
+const ramp = (x: number, r: number) => (x + Math.sqrt(x * x + r * r)) / 2;
+/** A long swelling without an edge. */
+const swell = (x: number, reach: number) => { const u = 1 - (x / reach) ** 2; return u > 0 ? u * u * u : 0; };
 const bell = (v: number) => Math.exp(-v * v);
 
 /** How an outline is thrown onto the body: straight along an axis, or at an angle round a corner. */
@@ -21,23 +25,27 @@ export class SedanSurface {
   readonly zf: number;
   readonly zr: number;
   readonly archR: number;
+  /** Upper edge of the black plastic, when there is any. */
+  readonly cladY: Curve | null;
   private readonly cabinFrom: number; private readonly cabinTo: number;
   private readonly top: Curve; private readonly plan: Curve; private readonly crown: Curve; private readonly ridge: Curve;
   private readonly sill: Curve; private readonly line: Curve; private readonly nose: Curve; private readonly tail: Curve;
-  private readonly roof: Curve; private readonly roofSlope: Curve; private readonly glassW: Curve; private readonly belt: Curve;
+  private readonly roof: Curve; private readonly roofSlope: Curve; private readonly glassW: Curve; private readonly belt: Curve; private readonly low: Curve;
 
   constructor(readonly d: SedanDesign, readonly dims: CarDims) {
     const L = (this.L = dims.length), a = -L / 2 - 0.3, b = L / 2 + 0.3;
-    const along = (k: [number, number][], soften = 5) => new Curve(k.map(([z, v]) => [z * L, v]), a, b, soften);
+    const soft = d.soft ?? 1, along = (k: [number, number][]) => new Curve(k.map(([z, v]) => [z * L, v]), a, b, Math.round(70 * soft));
+    this.low = along(d.form.line);
+    this.cladY = d.cladding ? along(d.cladding) : null;
     this.W = dims.width / 2;
     this.zf = -dims.wheelbase / 2 + dims.axleOffset;
     this.zr = dims.wheelbase / 2 + dims.axleOffset;
     this.archR = dims.wheelRadius * d.arch.size;
-    this.top = along(d.top, 8);
-    this.plan = along(d.plan.map(([z, v]) => [z, v * this.W]), 10);
-    this.crown = along(d.crown); this.ridge = along(d.ridge, 10); this.sill = along(d.sill); this.line = along(d.crease.height);
-    this.belt = along(d.belt); this.glassW = along(d.cabin.width.map(([z, v]) => [z, v * this.W]), 10);
-    this.roof = along(d.cabin.roof, 12);
+    this.top = along(d.top);
+    this.plan = along(d.plan.map(([z, v]) => [z, v * this.W]));
+    this.crown = along(d.crown); this.ridge = along(d.ridge); this.sill = along(d.sill); this.line = along(d.crease);
+    this.belt = along(d.belt); this.glassW = along(d.cabin.width.map(([z, v]) => [z, v * this.W]));
+    this.roof = new Curve(d.cabin.roof.map(([z, v]) => [z * L, v]), a, b, Math.round(34 * soft));
     this.cabinFrom = d.cabin.roof[0][0] * L;
     this.cabinTo = d.cabin.roof[d.cabin.roof.length - 1][0] * L;
     const h = 0.01, slope: [number, number][] = [];
@@ -60,15 +68,7 @@ export class SedanSurface {
 
   private lower(ax: number, y: number, z: number): number {
     const { d, zf, zr } = this, hw = this.plan.at(z), top = this.top.at(z);
-    const below = Math.max(0, d.flank.widest - y), above = Math.max(0, y - d.flank.widest);
-    let side = hw - d.flank.tuckLow * below * below - d.flank.tuckHigh * above * above;
-    // Haunches over the wheels, and the waist between them.
-    const lift = bell((y - d.haunch.height) / 0.27);
-    side += d.haunch.front * bell((z - zf) / 0.5) * lift + d.haunch.rear * bell((z - zr) / 0.56) * lift;
-    side -= d.flank.waist * bell((z - (zf + zr) / 2) / 0.62) * bell((y - 0.4) / 0.2);
-    // The light-catching line along the flank: a soft hollow under a gentle ridge.
-    const c = (y - this.line.at(z)) / 0.055, fade = smoothstep(d.crease.from * this.L, (d.crease.from + 0.12) * this.L, z) * smoothstep(d.crease.to * this.L, (d.crease.to - 0.12) * this.L, z);
-    side += d.crease.depth * fade * (bell(c) - 1.1 * bell((c + 1.75) / 1.15));
+    let side = this.panel(hw, y, z, d.form);
     // Rolled lip round each arch.
     const wd = this.wheelDistance(y, z);
     if (wd < this.archR + 0.3) side += d.arch.lip * bell((wd - this.archR - 0.012) / (wd > this.archR ? d.arch.spread : 0.05)) * smoothstep(0.12, 0.34, y);
@@ -80,10 +80,19 @@ export class SedanSurface {
     yt += d.tail.duck * smoothstep(this.L / 2 - 0.34, this.L / 2 - 0.05, z) * (1 - 0.5 * f2);
     const front = this.nose.at(y) + d.nose.sweep * f2 * (0.45 + 0.55 * f2) - this.L / 2 - z;
     const rear = z - this.L / 2 + this.tail.at(y) + d.tail.sweep * f2 * (0.4 + 0.6 * f2);
-    let v = smax(y - yt, ax - side, d.round.shoulder);
-    v = smax(v, front, d.round.nose);
-    v = smax(v, rear, d.round.tail);
-    return smax(v, this.sill.at(z) - y, 0.07);
+    let v = blend(y - yt, ax - side, d.round.shoulder);
+    v = blend(v, front, d.round.nose);
+    v = blend(v, rear, d.round.tail);
+    return blend(v, this.sill.at(z) - y, 0.07);
+  }
+
+  /** Half-width of the flank: a panel leaning in over the shoulder line, one under it, and a kick out towards the sill. */
+  private panel(hw: number, y: number, z: number, f: Form): number {
+    const { d, zf, zr } = this, line = this.line.at(z), up = ramp(y - line, f.edge), down = ramp(line - y, f.edge), low = this.low.at(z);
+    const doors = smoothstep(zf + this.archR * 0.7, zf + this.archR + 0.45, z) * smoothstep(zr - this.archR * 0.7, zr - this.archR - 0.45, z);
+    const over = 1 / (1 + Math.exp((y - line - 0.07) / 0.045));
+    return hw - f.above[0] * up - f.above[1] * up * up - f.below * down + f.kick * doors * ramp(low - y, f.edge) - f.tuck * ramp(0.3 - y, 0.05) ** 2
+      + (d.haunch.front * swell(z - zf, f.reach[0]) + d.haunch.rear * swell(z - zr, f.reach[1])) * over;
   }
 
   private cabin(ax: number, y: number, z: number): number {
@@ -93,14 +102,14 @@ export class SedanSurface {
     const roof = (y - this.roof.at(zz) + cabin.crown * ax2) / Math.sqrt(1 + s * s);
     const up = Math.max(0, y - this.belt.at(z)), w = this.glassW.at(z) - cabin.lean * up - cabin.curve * up * up;
     // The roof line only means something between its ends.
-    return Math.max(smax(roof, (ax - w) * 0.93, cabin.round), this.cabinFrom - z, z - this.cabinTo);
+    return Math.max(blend(roof, (ax - w) * 0.93, cabin.round), this.cabinFrom - z, z - this.cabinTo);
   }
 
   field = (x: number, y: number, z: number): number => {
     const ax = Math.abs(x), a = this.lower(ax, y, z);
     if (y < 0.5) return a;
     const b = this.cabin(ax, y, z);
-    return -smax(-a, -b, this.d.cabin.fillet);
+    return -blend(-a, -b, this.d.cabin.fillet);
   };
 
   /** Height of the roof rail: where the roof turns into the side glass. */
