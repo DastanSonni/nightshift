@@ -243,7 +243,7 @@ export function garage(g: GameApi): Screen {
   const content: Record<Bench, () => HTMLElement[]> = {
     paint: () => [...(CARS[id].palette ? [swatches('Factory colours', 'body', CARS[id].palette!)] : []), swatches('Body colour', 'body', BODY_COLORS), swatches('Underglow', 'neon', NEON_COLORS), slider('Window tint', 'tint', 'Clear', 'Limo')],
     wheels: () => [parts('rim'), swatches('Rim colour', 'rimColor', RIM_COLORS)],
-    body: () => (['spoiler', 'frontBumper', 'rearBumper', 'exhaust'] as VisualPart[]).map(parts),
+    body: () => (['spoiler', 'frontBumper', 'rearBumper', 'skirts', 'exhaust'] as VisualPart[]).map(parts),
     suspension: () => [slider('Ride height', 'lowering', 'Tall', 'Slammed'), h('p', { class: 'hint' }, 'A lower car rolls less and turns in harder, but feels every bump.'), ...stages(['suspension', 'brakes', 'tires'])],
     performance: () => stages(['engine', 'turbo', 'gearbox', 'nitro']),
     gearing: () => {

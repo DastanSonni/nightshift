@@ -58,6 +58,7 @@ export class SedanSurface {
   axleZ(front: boolean): number { return front ? this.zf : this.zr; }
   beltY(z: number): number { return this.belt.at(z); }
   creaseY(z: number): number { return this.line.at(z); }
+  underY(z: number): number { return this.sill.at(z); }
   topY(z: number): number { return this.top.at(z); }
 
   /** Distance from the nearest wheel centre, seen from the side. */

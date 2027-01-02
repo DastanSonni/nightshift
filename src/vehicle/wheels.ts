@@ -35,6 +35,8 @@ export function wheelGeometry(radius: number, width: number, style: number, fine
   const barrel = lathe([[rr * 0.95, -hw * 0.85], [rr * 0.9, -hw * 0.3], [rr * 0.9, hw * 0.35], [rr * 0.965, hw * 0.72]], seg);
   const made = fine ? madeRim(style) : undefined;
   const rim: BufferGeometry[] = [lathe([[rr * 0.93, hw * 0.55], [rr * 0.955, hw * 0.84], [rr * 0.985, hw * 0.955], [rr * 1.015, hw * 0.97], [rr * 1.03, hw * 0.9], [rr * 1.02, hw * 0.8]], seg)], dark: BufferGeometry[] = [barrel];
+  // Newer styles are only cast in Blender; without them the first five stand in.
+  if (!made) style %= 5;
   // The face is dished: hub set back, spokes sweeping out to the lip.
   const face = (deep: number) => (t: number) => hw * lerp(0.62 - deep, 0.8, t ** 1.6);
   const straight = () => 0, r0 = radius * 0.12, end = rr * 0.965;
@@ -56,7 +58,8 @@ export function wheelGeometry(radius: number, width: number, style: number, fine
   dark.push(place(new TorusGeometry(radius * 0.092, 0.0035, 6, 22), hubX + 0.016, 0, 0, 0, Math.PI / 2));
   if (fine) for (let i = 0; i < 5; i++) { const a = ((i + 0.5) / 5) * TAU; dark.push(place(new CylinderGeometry(0.0085, 0.0085, 0.014, 6), hubX + 0.008, Math.cos(a) * radius * 0.138, Math.sin(a) * radius * 0.138, 0, 0, Math.PI / 2)); }
   // Vented disc with a hat, and a caliper that hugs it.
-  const at = hw * 0.08, disc = [lathe([[rr * 0.38, at - 0.016], [rr * 0.8, at - 0.016], [rr * 0.8, at + 0.014], [rr * 0.42, at + 0.014], [rr * 0.4, at + 0.05], [0.02, at + 0.055]], seg)];
+  // The hat stays behind the hub, however narrow the wheel.
+  const at = hw * 0.08, hat = Math.min(0.055, hw * 0.34), disc = [lathe([[rr * 0.38, at - 0.016], [rr * 0.8, at - 0.016], [rr * 0.8, at + 0.014], [rr * 0.42, at + 0.014], [rr * 0.4, at + hat - 0.005], [0.02, at + hat]], seg)];
   if (fine) for (let i = 0; i < 24; i++) { const a = (i / 24) * TAU, r = rr * [0.5, 0.6, 0.7][i % 3]; dark.push(place(new CylinderGeometry(0.0065, 0.0065, 0.002, 6), at + 0.0152, Math.cos(a) * r, Math.sin(a) * r, 0, 0, Math.PI / 2)); }
   const cal = clean(new SphereGeometry(0.5, 16, 12)), p = cal.getAttribute('position'), sq = (v: number, k: number) => Math.sign(v) * Math.abs(v * 2) ** k * 0.5;
   for (let i = 0; i < p.count; i++) {

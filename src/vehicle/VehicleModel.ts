@@ -196,6 +196,7 @@ interface Kit {
   tailZ(x: number, y: number): number;
   axleZ(front: boolean): number;
   bay: { x: number; y: number; w: number; h: number };
+  made: SedanBody['kit'];
   lip: SedanBody['lip']; canard: SedanBody['canard']; fin: SedanBody['fin'];
 }
 const steeringWheelGeometry = () => merge([new TorusGeometry(0.165, 0.015, 10, 36), place(new BoxGeometry(0.3, 0.03, 0.012), 0, 0, 0), place(new BoxGeometry(0.03, 0.16, 0.012), 0, -0.08, 0), new CylinderGeometry(0.04, 0.04, 0.02, 16).rotateX(Math.PI / 2)]);
@@ -304,11 +305,12 @@ export class VehicleModel {
     this.add(this.chassis, copy(parts.plate), this.mat(new MeshStandardMaterial({ color: 0xe8e6da, emissive: 0xb9c4c0, emissiveIntensity: 0.25, roughness: 0.5 })), false, true);
     const cowl = d.cabin.roof[1][0] * L, belt = body.surface.beltY(0), roofY = d.cabin.roof[3][1];
     const kit: Kit = {
-      paint, chinY: body.chinY, rearChinY: body.rearChinY, axleZ: (f) => body.axleZ(f), lip: (...a) => body.lip(...a), canard: (y) => body.canard(y), fin: (...a) => body.fin(...a), spoiler: (k) => body.spoiler(k), tailZ: (x, y) => body.tailZ(x, y), bay: d.bay,
+      paint, chinY: body.chinY, rearChinY: body.rearChinY, axleZ: (f) => body.axleZ(f), made: (name) => body.kit(name), lip: (...a) => body.lip(...a), canard: (y) => body.canard(y), fin: (...a) => body.fin(...a), spoiler: (k) => body.spoiler(k), tailZ: (x, y) => body.tailZ(x, y), bay: d.bay,
       eye: new Vector3(-W * 0.38, roofY - 0.21, d.windows.from * L + 0.62), hood: new Vector3(0, belt + 0.2, cowl - 0.05),
     };
     this.add(this.chassis, copy(parts.trim), trim, options.shadows && !!d.cladding, true);
-    this.buildFrontKit(kit, visual);
+    this.fitMade(kit, `skirts${visual.skirts}`, null, 0, options.shadows);
+    this.buildFrontKit(kit, visual, options.shadows);
     this.buildRearKit(kit, visual, options.shadows);
     if (this.def.stripped) this.buildStripKit(body, options.shadows);
     if (options.interior) {
@@ -431,10 +433,21 @@ export class VehicleModel {
     return m;
   }
 
-  private buildFrontKit(b: Kit, v: VisualTuning): void {
+  /** Bolt on a part modelled in Blender. False when this body has none, and the closest drawn one must do. */
+  private fitMade(b: Kit, name: string, zone: 'front' | 'rear' | null, seed: number, shadows: boolean): boolean {
+    const own = b.made(name), kit = new Group();
+    if (!own) return false;
+    if (own.paint) this.add(kit, own.paint, b.paint, shadows, true);
+    if (own.dark) this.add(kit, own.dark, trim, shadows, true);
+    this.chassis.add(kit);
+    if (zone) this.loose.push({ obj: kit, zone, seed });
+    return true;
+  }
+
+  private buildFrontKit(b: Kit, v: VisualTuning, shadows: boolean): void {
     const W = this.def.dims.width / 2, y = b.chinY, kit = new Group();
-    if (v.frontBumper === 0) return;
-    const race = v.frontBumper === 2, list = [b.lip('front', y + (race ? 0.045 : 0.07), y - 0.025, W * 0.9, race ? 0.085 : 0.045, race ? 0.018 : 0.03)];
+    if (v.frontBumper === 0 || this.fitMade(b, `front${v.frontBumper}`, 'front', 1, shadows)) return;
+    const race = v.frontBumper % 2 === 0, list = [b.lip('front', y + (race ? 0.045 : 0.07), y - 0.025, W * 0.9, race ? 0.085 : 0.045, race ? 0.018 : 0.03)];
     if (race) for (const h of [0.17, 0.27]) { const g = b.canard(y + h); list.push(g, mirrorX(g)); }
     this.add(kit, merge(list), trim, false, true);
     this.chassis.add(kit);
@@ -444,8 +457,9 @@ export class VehicleModel {
   private buildRearKit(b: Kit, v: VisualTuning, shadows: boolean): void {
     const W = this.def.dims.width / 2, y = b.rearChinY, kit = new Group(), { paint } = b;
     const dark: BufferGeometry[] = [];
-    if (v.rearBumper === 1) this.add(kit, b.lip('rear', y + 0.035, y - 0.03, W * 0.86, 0.04, 0.03), paint, shadows, true);
-    if (v.rearBumper === 2) {
+    const made = this.fitMade(b, `rear${v.rearBumper}`, 'rear', 2, shadows), drawn = made || !v.rearBumper ? 0 : 2 - (v.rearBumper % 2);
+    if (drawn === 1) this.add(kit, b.lip('rear', y + 0.035, y - 0.03, W * 0.86, 0.04, 0.03), paint, shadows, true);
+    if (drawn === 2) {
       dark.push(b.lip('rear', y + 0.03, y - 0.005, W * 0.8, 0.035, 0.014));
       for (let i = -2; i <= 2; i++) dark.push(b.fin(i * W * 0.17, y + 0.03, y - 0.07));
     }
@@ -515,7 +529,7 @@ export class VehicleModel {
   }
 
   private buildSpoiler(b: Kit, v: VisualTuning, shadows: boolean): void {
-    if (v.spoiler === 0) return;
+    if (v.spoiler === 0 || this.fitMade(b, `spoiler${v.spoiler}`, 'rear', 3, shadows)) return;
     const kit = new Group(), own = b.spoiler(v.spoiler);
     this.add(kit, own.paint, b.paint, shadows, true);
     if (own.dark) this.add(kit, own.dark, trim, shadows, true);

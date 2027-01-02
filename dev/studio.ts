@@ -29,7 +29,7 @@ const t0 = performance.now(), scenes = ids.map((id) => {
   const s = new Scene(), v = defaultVisual(id);
   if (q.get('body')) v.body = q.get('body')!;
   if (q.get('tint')) v.tint = Number(q.get('tint'));
-  for (const k of ['rim', 'spoiler', 'exhaust', 'rearBumper', 'frontBumper'] as const) if (q.get(k)) v[k] = Number(q.get(k));
+  for (const k of ['rim', 'spoiler', 'exhaust', 'rearBumper', 'frontBumper', 'skirts'] as const) if (q.get(k)) v[k] = Number(q.get(k));
   s.background = new Color(bg);
   s.environment = stage.environment('garage');
   const sun = new DirectionalLight(0xffffff, 2.4);

@@ -22,6 +22,8 @@ export function exportCar(id: CarId): object {
     id, p: skin.p, n: slopes(s.field, skin.p, 0.024), idx: skin.idx,
     shuts: b.shuts.map((c) => ({ closed: c.closed, at: c.at.map((v) => v.toArray()), up: c.up.map((v) => v.toArray()) })),
     handles: b.handles.map((v) => ({ at: v.toArray(), up: s.normal(v).toArray() })),
+    // Where the kit hangs: half width, axles, arches, undersides, tailpipe bays and lower lamp edges.
+    fit: { W: s.W, L, zf: s.zf, zr: s.zr, arch: s.archR, front: b.chinY, rear: b.rearChinY, deck: b.deckY, bay: b.d.bay, sweep: b.d.tail.sweep, half, sill: Array.from({ length: 41 }, (_, i) => { const z = s.zf + ((s.zr - s.zf) * i) / 40; return [z, s.underY(z)]; }) },
     wing: { z: zw, foot, y: deck(0, zw) + 0.15, feet: across(foot), middle: across(0) },
   };
 }

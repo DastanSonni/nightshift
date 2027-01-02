@@ -1,10 +1,11 @@
-"""Cut real panel gaps into a body and model its door handles and street wing."""
+"""Cut real panel gaps into a body and model its door handles, street wing and body kit."""
 import bmesh, bpy, json, math, os, sys
 from mathutils import Vector
 from mathutils.bvhtree import BVHTree
 from mathutils.interpolate import poly_3d_calc
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from common import *
+import kit
 
 src, glb, blend = sys.argv[sys.argv.index('--') + 1:]
 car = json.load(open(src))
@@ -156,5 +157,6 @@ wing = join([wing, loft('post', post)], 'wing')
 wing.data.materials.clear(); wing.data.materials.append(mats[0])
 for ob in (handles, wing): 
     m = modifier(ob, 'WEIGHTED_NORMAL'); m.keep_sharp = True; apply(ob)
+kit.build(car['fit'], tree, true_normal)
 print('BUILT', car['id'], {o.name: len(o.data.polygons) for o in bpy.data.objects})
 save(glb, blend)
