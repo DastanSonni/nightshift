@@ -31,7 +31,8 @@ export class VehicleEffects {
         const key = c * 4 + i;
         if (!w.grounded || far) { this.marks.lift(key); return; }
         this.marks.lay(key, w.contact, w.normal, car.def.dims.wheelWidth * 0.85, physics.mods.offroad ? 0 : w.slide * (this.raining ? 0.45 : 1));
-        const wetSpray = this.raining && speed > 14 ? clamp01(speed / 55) * 0.55 : 0, offroad = physics.mods.offroad && speed > 5;
+        // Rain is staged around the player alone; rivals only raise water when they slide.
+        const wetSpray = this.raining && car.isPlayer && speed > 14 ? clamp01(speed / 55) * 0.55 : 0, offroad = physics.mods.offroad && speed > 5;
         // Smoke comes from rubber dragged across the road: how far past its grip the tyre is, how hard it is pressed and how fast it moves.
         const press = clamp01(w.load / (car.spec.mass * 4)), drag = physics.driftAmount > 0.2 ? clamp01((speed * Math.sin(Math.min(Math.abs(physics.slipAngle), 1.5))) / 9) : clamp01(speed / 14) * 0.6;
         // Tyres spinning under a car that stands still: the thickest smoke of all.

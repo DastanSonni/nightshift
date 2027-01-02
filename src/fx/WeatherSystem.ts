@@ -165,22 +165,25 @@ export class WeatherSystem {
       vertexShader: /* glsl */ `
         attribute vec4 seed; uniform float uTime; uniform vec3 uCam, uVel, uCar, uAhead; varying float vA; varying float vLit; varying float vX;
         void main(){
-          vec3 box = vec3(30., 15., 30.), fall = vec3(1.2, -13. - seed.w * 5., .5);
-          vec3 p = mod(seed.xyz * box + fall * uTime - uCam, box) - box * .5 + uCam;
+          // A small box just ahead of the camera: it rains only where the player looks, so few drops make a downpour.
+          vec3 box = vec3(16., 9., 16.), fall = vec3(1.2, -13. - seed.w * 5., .5);
+          vec3 mid = uCam - vec3(viewMatrix[0][2], viewMatrix[1][2], viewMatrix[2][2]) * 6.;
+          vec3 p = mod(seed.xyz * box + fall * uTime - mid, box) - box * .5 + mid;
           // Streak along the drop's motion as seen from the moving camera.
           vec3 rel = fall - uVel * .55; vec3 dir = normalize(rel); vec3 view = normalize(p - uCam);
           vec3 side = normalize(cross(dir, view));
-          float d = length(p - uCam), len = clamp(length(rel) * .015, .16, .62) * (.6 + .7 * seed.w);
+          float d = length(p - uCam), len = clamp(length(rel) * .026, .3, 1.1) * (.6 + .7 * seed.w);
           // Never thinner than a pixel, or it crawls; fade it instead.
-          float width = max(.007, d * .0012);
+          float width = max(.009, d * .0016);
           vec3 w = p + side * position.x * width + dir * position.y * len;
           vX = position.y;
-          vA = smoothstep(1.4, 4., d) * smoothstep(15., 7., d) * (.5 + .5 * seed.w) * (.007 / width);
+          vec3 rim = abs(p - mid) / (box * .5);
+          vA = smoothstep(1., 2.5, d) * smoothstep(1., .75, max(rim.x, max(rim.y, rim.z))) * (.5 + .5 * seed.w) * (.009 / width);
           vec3 out1 = p - uCar; float ahead = dot(out1, uAhead);
           vLit = smoothstep(.8, .96, ahead / max(length(out1), .1)) * smoothstep(22., 4., ahead);
           gl_Position = projectionMatrix * viewMatrix * vec4(w, 1.);
         }`,
-      fragmentShader: 'varying float vA, vLit, vX; uniform float uShelter; uniform vec3 uTone; void main(){ float ends = smoothstep(.5, .1, abs(vX)); gl_FragColor = vec4(uTone * (1.35 + vLit * 2.2), (.62 + .2 * vLit) * ends * vA * (1. - uShelter)); }',
+      fragmentShader: 'varying float vA, vLit, vX; uniform float uShelter; uniform vec3 uTone; void main(){ float ends = smoothstep(.5, .1, abs(vX)); gl_FragColor = vec4(uTone * (3.2 + vLit * 3.), (.62 + .2 * vLit) * ends * vA * (1. - uShelter)); }',
     }));
     // Drops landing: small rings that open and vanish on the road around the camera.
     this.splashes = sheet(MOST_RAIN / 4, new ShaderMaterial({
@@ -189,10 +192,11 @@ export class WeatherSystem {
         attribute vec4 seed; uniform float uTime; uniform vec3 uCam, uCar, uUp; varying vec2 vU; varying float vT; varying float vA;
         void main(){
           float clock = uTime * (2.2 + seed.w) + seed.y * 7., life = fract(clock), turn = floor(clock);
-          vec2 at = fract(seed.xz + turn * vec2(.7548, .5698)) * 26.;
-          vec2 p = mod(at - uCam.xz, 26.) - 13. + uCam.xz;
-          float y = uCar.y - (dot(p - uCar.xz, uUp.xz)) / uUp.y + .02, d = distance(p, uCam.xz);
-          vU = position.xy * 2.; vT = life; vA = smoothstep(13., 6., d);
+          vec2 mid = uCam.xz - vec2(viewMatrix[0][2], viewMatrix[2][2]) * 6.;
+          vec2 at = fract(seed.xz + turn * vec2(.7548, .5698)) * 16.;
+          vec2 p = mod(at - mid, 16.) - 8. + mid;
+          float y = uCar.y - (dot(p - uCar.xz, uUp.xz)) / uUp.y + .02, d = distance(p, mid);
+          vU = position.xy * 2.; vT = life; vA = smoothstep(8., 5., d);
           float size = (.02 + .07 * sqrt(life)) * (.7 + .6 * seed.w);
           gl_Position = projectionMatrix * viewMatrix * vec4(p.x + position.x * size * 2., y, p.y + position.y * size * 2., 1.);
         }`,

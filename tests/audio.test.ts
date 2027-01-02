@@ -160,6 +160,18 @@ describe('off the asphalt and along a wall', () => {
   });
 });
 
+it('rain patters softly: no crackle, no sharp hiss', () => {
+  for (const speed of [0, 30]) {
+    const x = play<ChassisInput>(new ChassisVoice(tyreSound(CARS.kaze), SR), 4, () => ({ ...STILL, speed, wet: 1, rain: 1 }), 1);
+    // Even noise scores 3 here; separate clicks score far more.
+    let low = 0, m2 = 0, m4 = 0;
+    for (const v of x) { low += (v - low) * 0.25; const h = (v - low) ** 2; m2 += h; m4 += h * h; }
+    expect((m4 * x.length) / m2 ** 2, `${speed} m/s`).toBeLessThan(3.6);
+    expect(spectrum(x).slice(18).reduce((a, b) => a + b, 0), `${speed} m/s`).toBeLessThan(0.25);
+    expect(loudness(x)).toBeGreaterThan(-45);
+  }
+});
+
 describe('in the car', () => {
   beforeAll(initPhysics);
   it('a gear change waits for the next picture, however many physics steps that takes', () => {
