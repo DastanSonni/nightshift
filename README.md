@@ -1,4 +1,4 @@
-# NIGHTSHIFT
+# <img src="public/icon.svg" width="40" alt=""> NIGHTSHIFT
 
 A 3D street racing game that runs in the browser. Twelve tracks, ten cars with their own physics and engine sound, and drifting you hold on the gas.
 
