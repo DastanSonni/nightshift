@@ -70,6 +70,14 @@ export function outline(corners: Corner[], step = 0.02): Pt[] {
 export const ellipse = (x: number, y: number, rx: number, ry = rx, n = 36): Pt[] => Array.from({ length: n }, (_, i) => [x + Math.cos((i / n) * Math.PI * 2) * rx, y + Math.sin((i / n) * Math.PI * 2) * ry]);
 export const flip = (pts: Pt[]): Pt[] => pts.map(([x, y]) => [-x, y] as Pt).reverse();
 
+/** The part of a closed outline where `side`, linear in x and y, is negative. */
+export function clip(poly: Pt[], side: (x: number, y: number) => number): Pt[] {
+  return poly.flatMap((p, i) => {
+    const q = poly[(i + 1) % poly.length], a = side(...p), b = side(...q), t = a / (a - b);
+    return [...(a < 0 ? [p] : []), ...(a < 0 !== b < 0 ? [[lerp(p[0], q[0], t), lerp(p[1], q[1], t)] as Pt] : [])];
+  });
+}
+
 /** Smooth open line through points. */
 export function through(pts: Pt[], per = 8): Pt[] {
   if (pts.length < 3) return pts;
@@ -102,3 +110,6 @@ export function inside(poly: Pt[]): (x: number, y: number) => number {
     return within ? -Math.sqrt(d) : Math.sqrt(d);
   };
 }
+
+/** Corners of an upright rectangle with rounded corners. */
+export const box = (x0: number, y0: number, x1: number, y1: number, r = 0.01): Corner[] => [[x0, y1, r], [x1, y1, r], [x1, y0, r], [x0, y0, r]];

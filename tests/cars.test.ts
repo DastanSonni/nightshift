@@ -6,7 +6,9 @@ import { CAR_ORDER, CARS } from '../src/data/cars';
 import { sedanBody } from '../src/vehicle/sedan/cache';
 import { inside, outline } from '../src/vehicle/sedan/curves';
 import { DESIGNS } from '../src/vehicle/sedan/designs';
+import { carve } from '../src/vehicle/sedan/mesher';
 import { SedanBody } from '../src/vehicle/sedan/SedanBody';
+import { SedanSurface } from '../src/vehicle/sedan/surface';
 
 const count = (g: BufferGeometry) => (g.index?.count ?? g.getAttribute('position').count) / 3;
 const finite = (g: BufferGeometry) => g.getAttribute('position').array.every((v) => Number.isFinite(v));
@@ -28,6 +30,23 @@ describe('car bodies', () => {
 });
 
 describe('fitted parts', () => {
+  it.each(CAR_ORDER)('%s: lips, canards and fins grow out of the bumper', (id) => {
+    const b = sedanBody(id, CARS[id].dims, 'rival'), { field, W } = b.surface, y = b.chinY, r = b.rearChinY;
+    // The first corners of every cross-section are the ones that must be hidden in the body.
+    const depth = (g: BufferGeometry) => { const p = g.getAttribute('position'); let deepest = 1, out = -1; for (let i = 0; i < p.count; i++) { const f = field(p.getX(i), p.getY(i), p.getZ(i)); deepest = Math.min(deepest, f); out = Math.max(out, f); } return { deepest, out }; };
+    for (const g of [b.lip('front', y + 0.07, y - 0.025, W * 0.9, 0.045, 0.03), b.lip('rear', r + 0.035, r - 0.03, W * 0.86, 0.04, 0.03), b.canard(y + 0.17), b.fin(0, r + 0.03, r - 0.07)]) {
+      const { deepest, out } = depth(g);
+      expect(deepest).toBeLessThan(-0.005);
+      expect(out).toBeLessThan(0.14);
+    }
+  });
+  it('keeps the tailpipe bays on the bumper, under the lamps', () => {
+    for (const id of CAR_ORDER) {
+      const { bay, tailLamp } = DESIGNS[id]!, s = sedanBody(id, CARS[id].dims, 'rival').surface;
+      expect(bay.y + bay.h / 2, id).toBeLessThan(Math.min(...tailLamp.shape.map((c) => c[1])));
+      for (const e of [-1, 1]) expect(s.cast('rear', bay.x + (e * bay.w) / 2, bay.y).z, id).toBeGreaterThan(s.L / 2 - 0.25);
+    }
+  });
   const at = (g: BufferGeometry, each: (x: number, y: number, z: number) => void) => { const p = g.getAttribute('position'); for (let i = 0; i < p.count; i++) each(p.getX(i), p.getY(i), p.getZ(i)); };
   const lampOf = (b: ReturnType<typeof sedanBody>, end: 'front' | 'rear') => {
     const l = end === 'front' ? b.d.head : b.d.tailLamp, within = inside(outline(l.shape, 0.03)), { L } = b.surface;
@@ -66,4 +85,29 @@ describe('models from Blender', () => {
     const file = readFileSync(`public/models/${name}.glb`), { nodes } = JSON.parse(file.toString('utf8', 20, 20 + file.readUInt32LE(12))) as { nodes: { name: string }[] };
     expect(nodes.map((n) => n.name).sort()).toEqual([...parts].sort());
   });
+});
+
+it('still finds the line of three.js that the headlights rewrite', async () => {
+  const { ShaderChunk } = await import('three');
+  await import('../src/vehicle/VehicleModel');
+  expect(ShaderChunk.lights_fragment_begin).toContain('spotColor.a * smoothstep');
+});
+
+it('cuts a small hole out of the middle of a big flat panel and leaves no open joints', () => {
+  const soup = { p: [0, 0, 0, 1, 0, 0, 1, 1, 0, 0, 1, 0], n: [0, 0, 1, 0, 0, 1, 0, 0, 1, 0, 0, 1], idx: [0, 1, 2, 0, 2, 3] };
+  const hole = carve(soup, (x, y) => Math.max(Math.abs(x - 0.7), Math.abs(y - 0.3)) - 0.05, 0.02), uses = new Map<string, number>();
+  const area = (idx: number[]) => { let a = 0; for (let i = 0; i < idx.length; i += 3) { const [u, v, w] = [idx[i], idx[i + 1], idx[i + 2]].map((k) => [soup.p[k * 3], soup.p[k * 3 + 1]]); a += ((v[0] - u[0]) * (w[1] - u[1]) - (w[0] - u[0]) * (v[1] - u[1])) / 2; } return a; };
+  // Splitting stops after five steps, so the corners of the hole are trimmed a little.
+  expect(Math.abs(area(hole.idx) - 0.01)).toBeLessThan(0.001);
+  expect(area(soup.idx) + area(hole.idx)).toBeCloseTo(1, 6);
+  const all = [...soup.idx, ...hole.idx];
+  for (let i = 0; i < all.length; i += 3) for (const [a, b] of [[0, 1], [1, 2], [2, 0]]) { const k = [all[i + a], all[i + b]].sort((x, y) => x - y).join(); uses.set(k, (uses.get(k) ?? 0) + 1); }
+  // Only the outer border may have a triangle on one side alone.
+  for (const [k, n] of uses) if (n === 1) { const [a, b] = k.split(',').map((i) => [soup.p[+i * 3], soup.p[+i * 3 + 1]]); expect([0, 1].some((c) => a[c] === b[c] && (a[c] === 0 || a[c] === 1)), k).toBe(true); }
+});
+
+it.each(Object.keys(DESIGNS) as CarId[])('%s: the bonnet stays under the windscreen and the boot under the rear one, or the glass is cut out of them', (id) => {
+  const d = DESIGNS[id]!, { length: L } = CARS[id].dims, s = new SedanSurface(d, CARS[id].dims), r = d.cabin.roof, high = (a: number, b: number) => { let y = 0; for (let z = a; z < b; z += 0.03) for (const x of [0, 0.25, 0.5]) y = Math.max(y, s.cast('top', x, z).y); return y; };
+  expect(high(-L / 2 + 0.3, r[1][0] * L - 0.12)).toBeLessThan(d.screen.base - 0.008);
+  expect(high(r[r.length - 2][0] * L + 0.12, L / 2 - 0.1)).toBeLessThan(d.backlight.base - 0.008);
 });

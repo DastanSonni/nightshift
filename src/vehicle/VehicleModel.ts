@@ -1,13 +1,12 @@
 import {
-  AdditiveBlending, BoxGeometry, BufferAttribute, BufferGeometry, CanvasTexture, CapsuleGeometry, Color, ConeGeometry, CylinderGeometry, DoubleSide,
-  Group, Mesh, MeshBasicMaterial, MeshPhysicalMaterial, MeshStandardMaterial, PlaneGeometry, ShaderChunk, ShaderMaterial, SpotLight, Object3D, TorusGeometry, Vector2, Vector3,
+  AdditiveBlending, BoxGeometry, BufferAttribute, BufferGeometry, CanvasTexture, CapsuleGeometry, Color, CustomBlending, CylinderGeometry, DataTexture, DoubleSide,
+  Group, LatheGeometry, LinearFilter, Mesh, MeshBasicMaterial, MeshPhysicalMaterial, MeshStandardMaterial, PlaneGeometry, ShaderChunk, ShaderMaterial, SpotLight, Object3D, TorusGeometry, Vector2, Vector3,
 } from 'three';
 import type { Material } from 'three';
 import { clamp01, damp, lerp, noise2, smoothstep } from '../core/math';
 import type { CarDef, VisualTuning } from '../core/types';
 import type { Hit } from '../race/DamageSystem';
 import { merge, mirrorX, place } from './geometry';
-import { inkMaterial, SKETCH_GLSL, sketchUniforms } from './sketch';
 import { wheelGeometry } from './wheels';
 import { noiseTexture } from '../track/materials';
 import { sedanBody } from './sedan/cache';
@@ -15,7 +14,9 @@ import type { SedanBody } from './sedan/SedanBody';
 import { sedanInterior } from './sedan/interior';
 import type { VehiclePhysics } from './VehiclePhysics';
 
-const HEADLIGHT = 340, HEADLIGHT_DECAY = 1.05;
+const HEADLIGHT = 10000, HEADLIGHT_DECAY = 1.05;
+/** Share of the headlight that reaches upright things. */
+const UPRIGHT = '0.05';
 /**
  * Two lamps a metre and a half apart are drawn as one point. Close to it the formula blows up and bleaches walls and
  * other cars, so lights with the headlights' decay start gently instead.
@@ -25,10 +26,17 @@ ShaderChunk.lights_pars_begin = ShaderChunk.lights_pars_begin.replace(
   `float distanceFalloff = 1.0 / max( pow( lightDistance, decayExponent ), 0.01 );
   if ( decayExponent < 1.1 ) distanceFalloff = lightDistance * lightDistance / ( ( pow( lightDistance, decayExponent ) + 7.0 ) * ( lightDistance * lightDistance + 5.0 ) );`,
 );
+// A lamp at knee height grazes the road, and light strong enough to show there burns out whatever stands upright in it.
+// Only the headlamps carry a slide, so only they are held back on anything but the ground. Nothing leaks past the edge of the slide.
+const SLIDE = 'directLight.color = inSpotLightMap ? directLight.color * spotColor.rgb : directLight.color;';
+ShaderChunk.lights_fragment_begin = ShaderChunk.lights_fragment_begin.replace(SLIDE, `directLight.color *= inSpotLightMap ? spotColor.rgb : vec3( 0.0 );
+  directLight.color *= mix( ${UPRIGHT}, 1.0, spotColor.a * smoothstep( 0.7, 0.95, dot( geometryNormal, ( viewMatrix * vec4( 0.0, 1.0, 0.0, 0.0 ) ).xyz ) ) );`);
 
 const trim = new MeshStandardMaterial({ color: 0x0b0c0f, roughness: 0.62, metalness: 0.2 });
 const tyreMat = new MeshStandardMaterial({ color: 0x0c0c0d, roughness: 0.92 });
 const chrome = new MeshStandardMaterial({ color: 0xb9bdc4, roughness: 0.28, metalness: 1 });
+/** Seen from inside as well: the bore is part of the same turned piece. */
+const pipeMat = new MeshStandardMaterial({ color: 0xa9adb5, roughness: 0.22, metalness: 1, side: DoubleSide });
 const discMat = new MeshStandardMaterial({ color: 0x8d9096, roughness: 0.38, metalness: 0.95 });
 const shadeMat = new MeshBasicMaterial();
 const simpleDark = new MeshStandardMaterial({ color: 0x0b0d11, roughness: 0.35, side: DoubleSide }), simpleRim = new MeshStandardMaterial({ color: 0x8d949d, roughness: 0.4, metalness: 0.6 });
@@ -72,7 +80,7 @@ const interiorMat = new MeshStandardMaterial({ color: 0x15161b, roughness: 0.85,
 const glossMat = new MeshPhysicalMaterial({ color: 0x07080a, roughness: 0.16, clearcoat: 0.6, side: DoubleSide });
 const cavityMat = new MeshStandardMaterial({ color: 0x08090b, roughness: 1, metalness: 0, envMapIntensity: 0.3, side: DoubleSide });
 const pipeInner = new MeshBasicMaterial({ color: 0x050302 });
-const shared = new Set<Material>([trim, tyreMat, chrome, discMat, wellMat, seamMat, cutSeamMat, interiorMat, pipeInner, glossMat, cavityMat, simpleDark, simpleRim]);
+const shared = new Set<Material>([trim, tyreMat, chrome, discMat, wellMat, seamMat, cutSeamMat, interiorMat, pipeInner, pipeMat, glossMat, cavityMat, simpleDark, simpleRim]);
 
 function radialTexture(draw: (g: CanvasRenderingContext2D, s: number) => void, s = 128): CanvasTexture {
   const c = document.createElement('canvas');
@@ -93,17 +101,52 @@ const getBeam = () => (beamTex ??= radialTexture((g, s) => {
   g.filter = `blur(${s * 0.05}px)`;
   const r = g.createLinearGradient(0, s, 0, 0);
   r.addColorStop(0, 'rgba(255,255,255,0.85)'); r.addColorStop(0.35, 'rgba(255,255,255,0.35)'); r.addColorStop(1, 'rgba(255,255,255,0)');
-  g.fillStyle = r; g.beginPath(); g.moveTo(s * 0.38, s * 0.98); g.lineTo(s * 0.06, s * 0.05); g.lineTo(s * 0.94, s * 0.05); g.lineTo(s * 0.62, s * 0.98); g.fill();
+  g.fillStyle = r;
+  for (const e of [-1, 1]) { g.beginPath(); for (const [x, y] of [[0.05, 0.98], [0.04, 0.05], [0.42, 0.05], [0.13, 0.98]]) g.lineTo(s * (0.5 + e * x), s * y); g.fill(); }
 }));
 
+/** Half the distance between the lamps, m; how far each is turned out, and half the width of its beam, rad. */
+const LAMP_APART = 0.62, LAMP_OUT = 0.085, LAMP_WIDE = 0.07, LAMP_Y = 0.72, LAMP_DROP = 0.97 / 15.92, LAMP_ANGLE = 0.52;
+let lampTex: DataTexture | null = null;
+/**
+ * One light thrown through a slide of two beams, so that the road shows a pair of lamps for the price of one. Each pixel
+ * is a direction: where it meets a flat road, the slide holds what two lamps that far apart would put there. Like a real
+ * dipped beam it is strongest just under the horizon, so that the road is lit far ahead, and weak above it.
+ */
+const getLamps = () => {
+  if (lampTex) return lampTex;
+  const n = 256, data = new Uint8Array(n * n * 4).fill(255), reach = Math.tan(LAMP_ANGLE);
+  for (let j = 0; j < n; j++) for (let i = 0; i < n; i++) {
+    const x = (((i + 0.5) / n) * 2 - 1) * reach, y = (((j + 0.5) / n) * 2 - 1) * reach - LAMP_DROP, far = y < -0.012 ? Math.min(LAMP_Y / -y, 60) : 60;
+    let sum = 0.12 * Math.exp(-((x / 0.34) ** 2));
+    for (const s of [-1, 1]) sum += Math.exp(-(((x - s * LAMP_APART / far - s * LAMP_OUT) / LAMP_WIDE) ** 2));
+    data.fill(255 * Math.min(1, sum) * (y < 0 ? clamp01(far / 90) * smoothstep(2.8, 5.5, far) : Math.max(0.5, 1 - y * 10)), (j * n + i) * 4, (j * n + i) * 4 + 3);
+    // Hillsides face up as well, but they stand above the horizon.
+    data[(j * n + i) * 4 + 3] = 255 * clamp01(1 - y * 20);
+  }
+  lampTex = new DataTexture(data, n, n);
+  lampTex.minFilter = lampTex.magFilter = LinearFilter;
+  lampTex.needsUpdate = true;
+  return lampTex;
+};
+
+/**
+ * Light and shadow lying on the road. The road bends under them, and wherever it rose above the flat sheet it used to cut
+ * a corner off. They are drawn as if they stood higher, without moving in the picture, and before the
+ * cars, so that they cover the road and never a tyre.
+ */
+const ON_ROAD = `{ vec3 up = normalize(mat3(modelViewMatrix) * vec3(0., 1., 0.)), eye = mvPosition.xyz; float l = length(eye);
+  mvPosition.xyz *= 1. - min(.25 / max(abs(dot(up, eye)) / l, .12), l * .3) / l; gl_Position = projectionMatrix * mvPosition; }`;
+/** Opaque things are drawn in this order, after the road itself. */
+const ROAD_SHADE = 1, ROAD_LIGHT = 2, CAR = 3;
 /** How far the underglow spills past the car, m. */
 const NEON_REACH = 1.5;
 /** Light from tubes under the sills: strongest beside the car, and gone by the edge of its plane without a visible rim. */
 function neonMaterial(color: string, halfWidth: number, halfLength: number): ShaderMaterial {
   return new ShaderMaterial({
-    transparent: true, depthWrite: false, blending: AdditiveBlending, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2,
+    depthWrite: false, blending: AdditiveBlending,
     uniforms: { uColor: { value: new Color(color) }, uPower: { value: 1 }, uHalf: { value: new Vector2(halfWidth - 0.35, halfLength - 0.45) }, tNoise: { value: noiseTexture() } },
-    vertexShader: 'varying vec2 vP; varying vec2 vW; void main(){ vP = position.xz; vec4 w = modelMatrix * vec4(position, 1.); vW = w.xz; gl_Position = projectionMatrix * viewMatrix * w; }',
+    vertexShader: `varying vec2 vP; varying vec2 vW; void main(){ vP = position.xz; vec4 w = modelMatrix * vec4(position, 1.); vW = w.xz; vec4 mvPosition = viewMatrix * w; ${ON_ROAD} }`,
     fragmentShader: /* glsl */ `
       uniform vec3 uColor; uniform float uPower; uniform vec2 uHalf; uniform sampler2D tNoise; varying vec2 vP; varying vec2 vW;
       void main(){
@@ -151,9 +194,9 @@ interface Kit {
   eye: Vector3; hood: Vector3;
   spoiler(kind: number): { paint: BufferGeometry; dark: BufferGeometry | null };
   tailZ(x: number, y: number): number;
-  port(x: number, y: number, r: number): BufferGeometry;
   axleZ(front: boolean): number;
-  lip(axis: 'front' | 'rear', y: number, halfWidth: number, out: number, thick: number, inset?: number): BufferGeometry;
+  bay: { x: number; y: number; w: number; h: number };
+  lip: SedanBody['lip']; canard: SedanBody['canard']; fin: SedanBody['fin'];
 }
 const steeringWheelGeometry = () => merge([new TorusGeometry(0.165, 0.015, 10, 36), place(new BoxGeometry(0.3, 0.03, 0.012), 0, 0, 0), place(new BoxGeometry(0.03, 0.16, 0.012), 0, -0.08, 0), new CylinderGeometry(0.04, 0.04, 0.02, 16).rotateX(Math.PI / 2)]);
 
@@ -161,7 +204,11 @@ const steeringWheelGeometry = () => merge([new TorusGeometry(0.165, 0.015, 10, 3
 export class VehicleModel {
   readonly root = new Group();
   readonly chassis = new Group();
+  /** What the car throws on the road. It lies where the tyres stand, however the body leans. */
+  private readonly ground = new Group();
   readonly exhausts: Vector3[] = [];
+  /** Inner radius of each tailpipe, m. */
+  private readonly bores: number[] = [];
   /** Driver's eye and bonnet positions in car space, for the cameras. */
   readonly eye: Vector3;
   readonly hood: Vector3;
@@ -181,13 +228,13 @@ export class VehicleModel {
   private readonly reverse: MeshStandardMaterial;
   private neonMat: ShaderMaterial | null = null;
   private readonly flameMat: ShaderMaterial;
-  private paint!: Material;
-  private readonly ink: ShaderMaterial;
   /** Light the tail throws on the road: red, brighter under braking, blue with nitro. */
   private rearGlow!: MeshBasicMaterial;
   private readonly steeringWheel = new Group();
   private wet = false;
   private flame = 0;
+  /** Seconds of flame, which drive its flicker. */
+  private burn = 0;
   private brakeGlow = 0;
   private dentCount = 0;
   /** Shape of the panels before the first dent. */
@@ -200,7 +247,6 @@ export class VehicleModel {
     const { dims } = def, W = dims.width / 2, L = dims.length;
     this.wet = !!options.wet;
     this.flameMat = this.mat(flameMaterial());
-    this.ink = this.mat(inkMaterial(visual.body));
     const drop = (visual.lowering - 0.3) * 0.075;
     this.chassis.position.y = -drop;
     this.root.add(this.chassis);
@@ -209,6 +255,8 @@ export class VehicleModel {
       color: new Color(0x0a0f16).lerp(new Color(0x020203), visual.tint), roughness: 0.04, metalness: 0.1, transparent: true,
       opacity: lerp(0.42, 0.97, visual.tint), envMapIntensity: 1.5, side: DoubleSide, depthWrite: visual.tint > 0.9,
     }));
+    // Tinted from outside; from the driver's seat it must not black out the road. Three draws the inner faces in a pass of their own.
+    glass.onBeforeCompile = (s) => { s.fragmentShader = s.fragmentShader.replace('#include <opaque_fragment>', '#ifdef FLIP_SIDED\ndiffuseColor.a *= .3;\n#endif\n#include <opaque_fragment>'); };
     this.head = this.mat(new MeshStandardMaterial({ color: 0xffffff, emissive: 0xdfeaff, emissiveIntensity: 5, roughness: 0.2 }));
     this.tail = this.mat(new MeshStandardMaterial({ color: 0x3a0206, emissive: 0xff1420, emissiveIntensity: 1.4, roughness: 0.25 }));
     this.reverse = this.mat(new MeshStandardMaterial({ color: 0x9a9da3, emissive: 0xffffff, emissiveIntensity: 0, roughness: 0.3 }));
@@ -219,10 +267,11 @@ export class VehicleModel {
     this.buildGlow(visual.neon, options.headlight, L, W);
     if (options.headlight) {
       // Just ahead of the nose, so that it never lights the car's own bonnet.
-      this.spot = new SpotLight(0xe6eeff, HEADLIGHT, 130, 0.52, 0.8, HEADLIGHT_DECAY);
-      this.spot.position.set(0, 0.72, -L / 2 - 0.08);
+      this.spot = new SpotLight(0xe6eeff, HEADLIGHT, 130, LAMP_ANGLE, 0.8, HEADLIGHT_DECAY);
+      this.spot.map = getLamps();
+      this.spot.position.set(0, LAMP_Y, -L / 2 - 0.08);
       const target = new Object3D();
-      target.position.set(0, -0.25, -L / 2 - 16);
+      target.position.set(0, LAMP_Y - LAMP_DROP * 15.92, -L / 2 - 16);
       this.chassis.add(this.spot, target);
       this.spot.target = target;
     }
@@ -234,7 +283,7 @@ export class VehicleModel {
   /** One carved surface with its openings filled, see `sedan/`. */
   private buildBody(visual: VisualTuning, glass: Material, options: ModelOptions): Kit {
     const { dims } = this.def, body = sedanBody(this.def.id, dims, options.interior ? 'player' : 'rival'), { parts, d } = body, L = dims.length, W = dims.width / 2;
-    const paint = (this.paint = this.paintMaterial(visual.body)), copy = (g: BufferGeometry) => g.clone();
+    const paint = this.paintMaterial(visual.body), copy = (g: BufferGeometry) => g.clone();
     const clear = this.mat(new MeshPhysicalMaterial({ color: 0xdfe8f2, roughness: 0.05, metalness: 0, transparent: true, opacity: 0.2, envMapIntensity: 1.8, depthWrite: false }));
     const ruby = this.mat(new MeshPhysicalMaterial({ color: 0x7a0a12, roughness: 0.08, transparent: true, opacity: 0.55, envMapIntensity: 1.4, depthWrite: false }));
     this.add(this.chassis, copy(parts.paint), paint, options.shadows, true);
@@ -251,13 +300,14 @@ export class VehicleModel {
     this.add(this.chassis, copy(parts.gloss), glossMat, false, true);
     this.add(this.chassis, copy(parts.chrome), chrome, false, true);
     if (parts.stripes) this.add(this.chassis, copy(parts.stripes), this.mat(onPanel(new MeshStandardMaterial({ color: 0xf1efe8, roughness: 0.3 }))), false, true);
+    if (parts.amber) this.add(this.chassis, copy(parts.amber), this.mat(new MeshPhysicalMaterial({ color: 0xff7a08, emissive: 0xff6a00, emissiveIntensity: 0.18, roughness: 0.18, clearcoat: 1 })), false, true);
     this.add(this.chassis, copy(parts.plate), this.mat(new MeshStandardMaterial({ color: 0xe8e6da, emissive: 0xb9c4c0, emissiveIntensity: 0.25, roughness: 0.5 })), false, true);
     const cowl = d.cabin.roof[1][0] * L, belt = body.surface.beltY(0), roofY = d.cabin.roof[3][1];
     const kit: Kit = {
-      paint, chinY: body.chinY, rearChinY: body.rearChinY, axleZ: (f) => body.axleZ(f), lip: (...a) => body.lip(...a), spoiler: (k) => body.spoiler(k), tailZ: (x, y) => body.tailZ(x, y), port: (...a) => body.port(...a),
+      paint, chinY: body.chinY, rearChinY: body.rearChinY, axleZ: (f) => body.axleZ(f), lip: (...a) => body.lip(...a), canard: (y) => body.canard(y), fin: (...a) => body.fin(...a), spoiler: (k) => body.spoiler(k), tailZ: (x, y) => body.tailZ(x, y), bay: d.bay,
       eye: new Vector3(-W * 0.38, roofY - 0.21, d.windows.from * L + 0.62), hood: new Vector3(0, belt + 0.2, cowl - 0.05),
     };
-    this.add(this.chassis, copy(parts.trim), trim, false, true);
+    this.add(this.chassis, copy(parts.trim), trim, options.shadows && !!d.cladding, true);
     this.buildFrontKit(kit, visual);
     this.buildRearKit(kit, visual, options.shadows);
     if (this.def.stripped) this.buildStripKit(body, options.shadows);
@@ -311,12 +361,12 @@ export class VehicleModel {
       const at = (r: number, w: number, out: number) => place(new CylinderGeometry(r, r, w, 18), s * (W - width / 2 - 0.012 + out), dims.wheelRadius - this.chassis.position.y, kit.axleZ(front), 0, 0, Math.PI / 2);
       wheels.push(at(dims.wheelRadius, width * 0.94, 0)); rims.push(at(dims.wheelRadius * 0.66, width, 0));
     }
-    if (shadows) this.buildShade([parts.paint, painted, parts.glass, ...wheels]);
+    if (shadows) this.buildShade([parts.paint, painted, parts.trim, parts.glass, ...wheels]);
     const from = this.detail.length;
-    this.add(this.chassis, merge([parts.paint, painted]), this.paint, false);
+    this.add(this.chassis, merge([parts.paint, painted]), kit.paint, false);
     this.add(this.chassis, merge([...dark, ...wheels]), simpleDark, false); this.add(this.chassis, merge(rims), simpleRim, false);
     this.add(this.chassis, parts.head.clone(), this.head, false); this.add(this.chassis, parts.tail.clone(), this.tail, false);
-    this.simple.push(...this.detail.splice(from).filter((m) => { if (m.material !== this.ink) return true; m.removeFromParent(); return false; }));
+    this.simple.push(...this.detail.splice(from));
   }
 
   /** One plain shape casts the shadow for the whole car: its outline is the same, for a tenth of the triangles. */
@@ -347,18 +397,13 @@ export class VehicleModel {
 
   private add(parent: Object3D, g: BufferGeometry, m: Material, shadow: boolean, dent = false): Mesh {
     const mesh = new Mesh(g, m);
+    if (!m.transparent) mesh.renderOrder = CAR;
     mesh.castShadow = shadow;
     mesh.receiveShadow = false;
     parent.add(mesh);
     this.detail.push(mesh);
     this.geometries.push(g);
     if (dent) this.dentable.push(g);
-    if (this.ink && m === this.paint) {
-      const line = new Mesh(g, this.ink);
-      line.castShadow = line.receiveShadow = false;
-      mesh.add(line);
-      this.detail.push(line);
-    }
     return mesh;
   }
 
@@ -367,37 +412,21 @@ export class VehicleModel {
       color, metalness: 0.22, roughness: this.wet ? 0.34 : 0.42, clearcoat: 1, clearcoatRoughness: this.wet ? 0.045 : 0.09, envMapIntensity: this.wet ? 1.6 : 1.35, side: DoubleSide,
     }));
     m.onBeforeCompile = (s) => {
-      Object.assign(s.uniforms, sketchUniforms());
-      s.vertexShader = s.vertexShader.replace('#include <common>', '#include <common>\nattribute float dent;\nvarying vec3 vObj;\nvarying vec3 vObjN;\nvarying vec3 vWorldN;\nvarying vec3 vWorldV;\nvarying float vDent;')
-        .replace('#include <begin_vertex>', '#include <begin_vertex>\nvObj = position;\nvObjN = normal;\nvDent = dent;')
-        .replace('#include <fog_vertex>', '#include <fog_vertex>\nvWorldN = mat3(modelMatrix) * objectNormal;\nvWorldV = (modelMatrix * vec4(transformed, 1.)).xyz - cameraPosition;');
+      s.vertexShader = s.vertexShader.replace('#include <common>', '#include <common>\nattribute float dent;\nvarying vec3 vObj;\nvarying float vDent;')
+        .replace('#include <begin_vertex>', '#include <begin_vertex>\nvObj = position;\nvDent = dent;');
       s.fragmentShader = s.fragmentShader.replace('#include <common>', `#include <common>
-        varying vec3 vObj; varying float vDent; varying vec3 vObjN, vWorldN, vWorldV;
-        ${SKETCH_GLSL}
+        varying vec3 vObj; varying float vDent;
         float h31(vec3 p){ p = fract(p * vec3(.1031,.1030,.0973)); p += dot(p, p.yzx + 33.33); return fract((p.x+p.y)*p.z); }
         float scratch(vec3 p){ vec3 q = vec3(p.x*9., p.y*70. + p.z*14., p.z*5.); return step(.72, h31(floor(q))) ; }`)
         .replace('#include <color_fragment>', `#include <color_fragment>
         float worn = clamp(vDent * 1.3, 0., 1.) * scratch(vObj);
         diffuseColor.rgb = mix(diffuseColor.rgb, vec3(.19,.185,.18), worn * .85);
         diffuseColor.rgb *= 1. - clamp(vDent, 0., 1.) * .35;
-        vec3 wn = normalize(vWorldN), wv = normalize(vWorldV);
-        float turn = clamp(-dot(wn, wv), 0., 1.), wob = texture2D(tNoise, vObj.zy * vec2(.35, .8) + vObj.x * .2).r - .5;
-        // Marker rendering: the ground is reflected dark up to a crisp horizon, the sky pale above it.
-        float up = reflect(wv, wn).y + wob * .07, horizon = smoothstep(-.035, .03, up);
-        float marker = mix(.72 + .16 * smoothstep(-.1, -.9, up), 1.08 + .2 * smoothstep(.5, 0., up), horizon);
-        // Strokes of the marker itself, laid along the panel.
-        marker *= 1. + (texture2D(tNoise, vec2(vObj.z * .22 + vObj.x * .1, vObj.y * 1.9 + vObj.x * 1.3)).r - .5) * .16;
-        diffuseColor.rgb = pow(diffuseColor.rgb, vec3(mix(1.12, .94, horizon))) * marker;
-        // Pencil in the shade and where the panel turns away.
-        float shade = clamp(.62 - wn.y * .55 - turn * .25, 0., 1.);
-        float pencil = hatch(vObj, vObjN, 34.) * smoothstep(.12, .75, shade);
-        diffuseColor.rgb *= 1. - .3 * pencil;
-        diffuseColor.rgb *= mix(.55, 1., smoothstep(.02, .3, turn));
         if (!gl_FrontFacing) diffuseColor.rgb = vec3(.018, .018, .022);`)
         .replace('#include <roughnessmap_fragment>', '#include <roughnessmap_fragment>\nroughnessFactor = mix(roughnessFactor, .8, max(worn, vDent * .4));\nif (!gl_FrontFacing) roughnessFactor = 1.;')
         .replace('#include <lights_physical_fragment>', '#include <lights_physical_fragment>\nmaterial.clearcoat *= (1. - max(worn, vDent * .5)) * (gl_FrontFacing ? 1. : 0.);')
         // Lamp glints on clearcoat are near-infinite; cap them so bloom stays a glow, not a flash.
-        .replace('#include <opaque_fragment>', 'outgoingLight = steps(min(outgoingLight, vec3(1.6)), 7., .7) * (1. - .16 * pencil);\n#include <opaque_fragment>');
+        .replace('#include <opaque_fragment>', 'outgoingLight = min(outgoingLight, vec3(1.6));\n#include <opaque_fragment>');
     };
     return m;
   }
@@ -405,48 +434,45 @@ export class VehicleModel {
   private buildFrontKit(b: Kit, v: VisualTuning): void {
     const W = this.def.dims.width / 2, y = b.chinY, kit = new Group();
     if (v.frontBumper === 0) return;
-    const list = [b.lip('front', y - 0.015, W * 0.88, v.frontBumper === 1 ? 0.05 : 0.105, v.frontBumper === 1 ? 0.045 : 0.022)];
-    if (v.frontBumper === 2) {
-      for (const s of [-1, 1]) {
-        for (const h of [0.12, 0.24]) list.push(place(new BoxGeometry(0.17, 0.012, 0.2), s * (W * 0.93), y + h, -this.def.dims.length / 2 + 0.4 + h * 0.3, 0.18, 0, s * 0.12));
-        list.push(place(new CylinderGeometry(0.006, 0.006, 0.16, 6), s * 0.34, y + 0.06, -this.def.dims.length / 2 - 0.02, -0.35));
-      }
-    }
+    const race = v.frontBumper === 2, list = [b.lip('front', y + (race ? 0.045 : 0.07), y - 0.025, W * 0.9, race ? 0.085 : 0.045, race ? 0.018 : 0.03)];
+    if (race) for (const h of [0.17, 0.27]) { const g = b.canard(y + h); list.push(g, mirrorX(g)); }
     this.add(kit, merge(list), trim, false, true);
     this.chassis.add(kit);
     this.loose.push({ obj: kit, zone: 'front', seed: 1 });
   }
 
   private buildRearKit(b: Kit, v: VisualTuning, shadows: boolean): void {
-    const { width, length: L } = this.def.dims, W = width / 2, y = b.rearChinY, kit = new Group(), { paint } = b;
+    const W = this.def.dims.width / 2, y = b.rearChinY, kit = new Group(), { paint } = b;
     const dark: BufferGeometry[] = [];
-    if (v.rearBumper === 1) this.add(kit, b.lip('rear', y + 0.02, W * 0.84, 0.05, 0.07), paint, shadows, true);
+    if (v.rearBumper === 1) this.add(kit, b.lip('rear', y + 0.035, y - 0.03, W * 0.86, 0.04, 0.03), paint, shadows, true);
     if (v.rearBumper === 2) {
-      dark.push(b.lip('rear', y - 0.02, W * 0.74, 0.12, 0.02, 0.3));
-      for (let i = -3; i <= 3; i++) dark.push(place(new BoxGeometry(0.012, 0.12, 0.34), i * W * 0.2, y - 0.02, L / 2 - 0.02, 0.12));
+      dark.push(b.lip('rear', y + 0.03, y - 0.005, W * 0.8, 0.035, 0.014));
+      for (let i = -2; i <= 2; i++) dark.push(b.fin(i * W * 0.17, y + 0.03, y - 0.07));
     }
     const tips: [number, number][] = ([[[0.52, 0.045]], [[-0.52, 0.045], [0.52, 0.045]], [[-0.6, 0.038], [-0.48, 0.038], [0.48, 0.038], [0.6, 0.038]], [[0.5, 0.075]]] as [number, number][][])[v.exhaust];
-    const pipes: BufferGeometry[] = [], inner: BufferGeometry[] = [], ports: BufferGeometry[] = [];
-    for (const [fx, r] of tips) {
-      const x = fx * W, port = r * 1.28, py = y + port + 0.02, z = b.tailZ(x, py) - 0.05;
-      ports.push(b.port(x, py, port));
-      pipes.push(place(new CylinderGeometry(r, r * 0.94, 0.2, 22, 1, true), x, py, z, Math.PI / 2));
-      pipes.push(place(new TorusGeometry(r * 0.96, r * 0.1, 8, 24), x, py, z + 0.1));
-      inner.push(place(new CylinderGeometry(r * 0.9, r * 0.9, 0.01, 18), x, py, z + 0.05, Math.PI / 2));
-      this.exhausts.push(new Vector3(x, py, z + 0.12));
+    const pipes: BufferGeometry[] = [], inner: BufferGeometry[] = [], { bay } = b;
+    for (const [fx, size] of tips) {
+      // Two to a side stand evenly about the middle of their bay.
+      const r = Math.min(size, bay.h / 2 - 0.006), x = Math.sign(fx) * (bay.x + (tips.length > 2 ? (Math.abs(fx) - 0.54) * 1.1 : 0)), py = bay.y, z = Math.min(b.tailZ(x - r, py), b.tailZ(x + r, py)) + 0.004;
+      // One turned piece: outer wall, rolled lip and the bore going back in. Nothing lies on anything else, so nothing flickers.
+      const wall: [number, number][] = [[r * 0.93, -0.13], [r, -0.05], [r, -0.006], [r * 0.985, -0.001], [r * 0.95, 0], [r * 0.9, -0.004], [r * 0.87, -0.014], [r * 0.85, -0.1]];
+      pipes.push(new LatheGeometry(wall.map(([a, d]) => new Vector2(a, d)), 40).rotateX(Math.PI / 2).translate(x, py, z));
+      inner.push(place(new CylinderGeometry(r * 0.86, r * 0.86, 0.004, 24), x, py, z - 0.098, Math.PI / 2));
+      this.exhausts.push(new Vector3(x, py, z));
+      this.bores.push(r * 0.85);
     }
-    this.add(kit, merge(pipes), chrome, false);
+    this.add(kit, merge(pipes), pipeMat, false);
     this.add(kit, merge(inner), pipeInner, false);
-    this.add(kit, merge(ports), glossMat, false, true);
     if (dark.length) this.add(kit, merge(dark), trim, false, true);
     this.chassis.add(kit);
     this.loose.push({ obj: kit, zone: 'rear', seed: 2 });
 
-    const g = new ConeGeometry(0.062, 1, 16, 6, true).rotateX(Math.PI / 2).translate(0, 0, 0.5);
+    // A spindle that fills the bore, swells a little and thins out. Radius in bores, so that it always fits its own pipe.
+    const g = new LatheGeometry(Array.from({ length: 13 }, (_, i) => { const t = i / 12; return new Vector2((1 + 0.55 * Math.sin(Math.min(1, t * 2.2) * Math.PI * 0.5) * (1 - t)) * (1 - t ** 1.6) * 0.96, t); }), 20).rotateX(Math.PI / 2);
     this.geometries.push(g);
     for (const p of this.exhausts) {
       const f = new Mesh(g, this.flameMat);
-      f.position.copy(p);
+      f.position.copy(p).setZ(p.z - 0.03);
       f.visible = false;
       f.layers.set(1);
       this.chassis.add(f);
@@ -500,23 +526,24 @@ export class VehicleModel {
   /** Contact shadow, underglow and cheap light pools; these are what sell the car at night on low settings. */
   private buildGlow(neon: string, headlight: boolean, L: number, W: number): void {
     const flat = (w: number, l: number, mat: Material, y: number, z: number) => {
-      const m = this.add(this.root, new PlaneGeometry(w, l).rotateX(-Math.PI / 2), this.mat(mat), false);
+      if (mat instanceof MeshBasicMaterial) mat.onBeforeCompile = (s) => { s.vertexShader = s.vertexShader.replace('#include <project_vertex>', `#include <project_vertex>\n${ON_ROAD}`); };
+      const m = this.add(this.ground, new PlaneGeometry(w, l).rotateX(-Math.PI / 2), this.mat(mat), false);
       m.position.set(0, y, z);
       m.layers.set(1);
-      m.renderOrder = 2;
+      m.renderOrder = ROAD_LIGHT;
       return m;
     };
-    const base = { transparent: true, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2 };
-    flat(W * 2.75, L * 1.24, new MeshBasicMaterial({ ...base, map: getShadow(), opacity: 0.85 }), 0.022, 0);
+    this.root.add(this.ground);
+    const base = { depthWrite: false };
+    flat(W * 2.75, L * 1.24, new MeshBasicMaterial({ ...base, map: getShadow(), opacity: 0.85, blending: CustomBlending }), 0.022, 0).renderOrder = ROAD_SHADE;
     if (neon) {
       this.neonMat = neonMaterial(neon, W, L / 2);
-      flat(W * 2 + NEON_REACH * 2, L + NEON_REACH * 2, this.neonMat, 0.03, 0).renderOrder = 3;
+      flat(W * 2 + NEON_REACH * 2, L + NEON_REACH * 2, this.neonMat, 0.03, 0);
       const tube = this.mat(new MeshBasicMaterial({ color: new Color(neon).multiplyScalar(2.5) }));
       for (const s of [-1, 1]) this.add(this.chassis, place(new CylinderGeometry(0.012, 0.012, L * 0.42, 6), s * (W - 0.16), 0.15, 0, Math.PI / 2), tube, false);
     }
-    flat(W * 3, 2.4, (this.rearGlow = new MeshBasicMaterial({ ...base, map: getGlow(), color: 0x2c0406, blending: AdditiveBlending })), 0.026, L / 2 + 0.7).renderOrder = 3;
+    flat(W * 3, 2.4, (this.rearGlow = new MeshBasicMaterial({ ...base, map: getGlow(), color: 0x2c0406, blending: AdditiveBlending })), 0.026, L / 2 + 0.7);
     if (!headlight) this.beam = flat(7, 15, new MeshBasicMaterial({ ...base, map: getBeam(), color: 0x4a5160, blending: AdditiveBlending }), 0.035, -L / 2 - 7.2);
-    if (this.beam) this.beam.renderOrder = 3;
   }
 
   /** Copy the interpolated physics pose. */
@@ -532,21 +559,26 @@ export class VehicleModel {
       w.hub.rotation.y = i < 2 ? -p.steer : 0;
       w.spin.rotation.x = -s.spin;
     });
+    const [fl, fr, rl, rr] = this.wheels.map((w) => w.hub.position.y - w.baseY), { wheelbase, trackWidth } = this.def.dims;
+    this.ground.position.y = (fl + fr + rl + rr) / 4;
+    this.ground.rotation.set(Math.atan2((fl + fr - rl - rr) / 2, wheelbase), 0, Math.atan2((fr + rr - fl - rl) / 2, trackWidth));
     this.steeringWheel.rotation.z = -p.steer * 3.2;
     this.brakeGlow = damp(this.brakeGlow, braking ? 1 : 0, 22, dt);
     this.tail.emissiveIntensity = lerp(1.4, 5.2, this.brakeGlow);
     this.reverse.emissiveIntensity = p.gear < 0 ? 3 : 0;
     this.flame = damp(this.flame, boost ? 1 : 0, boost ? 14 : 9, dt);
     if (backfire) this.flame = Math.max(this.flame, 0.6);
-    for (const f of this.flames) {
+    this.burn += dt;
+    this.flames.forEach((f, i) => {
       f.visible = this.flame > 0.04;
-      const k = this.flame * (0.8 + Math.random() * 0.4);
-      f.scale.set(0.8 + k * 0.6, 0.8 + k * 0.6, k * 1.05);
-    }
+      // It breathes instead of jumping from frame to frame.
+      const t = this.burn * 31 + i * 2.1, k = this.flame * (1 + 0.1 * Math.sin(t) + 0.07 * Math.sin(t * 2.3 + 1)), r = this.bores[i];
+      f.scale.set(r, r, k * (0.45 + r * 7));
+    });
     if (this.flame > 0.04) {
       const u = this.flameMat.uniforms;
       u.uColor.value.set(boost ? 0x2f7dff : 0xff7a22);
-      u.uPhase.value = Math.random();
+      u.uPhase.value = this.burn * 26;
     }
     this.rearGlow.color.setRGB(0.025 + this.brakeGlow * 0.075, 0.0012, 0.0018);
     if (boost) { this.rearGlow.color.g += this.flame * 0.05; this.rearGlow.color.b += this.flame * 0.2; }

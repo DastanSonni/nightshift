@@ -5,11 +5,14 @@ export interface Opening {
   shape: Corner[];
   /** Mirrored to the other side of the car. */
   pair?: boolean;
-  fill: 'mesh' | 'slats' | 'bars' | 'dark';
+  /** A 'panel' is not a hole: that part of the skin is black plastic instead of paint. 'amber' is the lens of an indicator. */
+  fill: 'mesh' | 'slats' | 'bars' | 'dark' | 'panel' | 'amber';
   /** Distance between slats or bars, m. */
   pitch?: number;
   depth?: number;
   frame?: 'chrome' | 'black';
+  /** Width of a chrome frame, m. */
+  rim?: number;
 }
 export interface Lamp {
   shape: Corner[];
@@ -23,6 +26,21 @@ export interface Lamp {
   blocks?: Corner[][];
 }
 
+/** Flanks drawn as taut panels that meet in lines. */
+export interface Form {
+  /** Radius of the lines, m. */
+  edge: number;
+  /** How fast the panel leans in above the shoulder line (`crease`): slope, and how much it gains per metre. */
+  above: [number, number];
+  /** Lean below the shoulder line. */
+  below: number;
+  /** Lower line along the doors, and how far the panel kicks out under it. */
+  line: Knots; kick: number;
+  /** How sharply the sill tucks under. */
+  tuck: number;
+  /** Reach of the haunches along the car, m. */
+  reach: [number, number];
+}
 /** One sedan. Positions along the car are fractions of its length, -0.5 nose to 0.5 tail; everything else is metres. */
 export interface SedanDesign {
   /** Height of the bonnet and boot along the middle. */
@@ -34,10 +52,19 @@ export interface SedanDesign {
   /** Height of the wings standing proud of the bonnet, and where they peak across the car. */
   ridge: Knots; ridgeAt: number;
   sill: Knots;
+  /** Black plastic below this height: bumpers, lower doors and the rims of the arches. */
+  cladding?: Knots;
+  /** Chrome bars standing 6 cm proud of the nose and tail and running round the corners: lower and upper edge, m. */
+  bumper?: { front: [number, number]; rear: [number, number] };
+  /** How far the long curves are rounded off: 1 for a soft body, near 0 for one drawn with a ruler. */
+  soft?: number;
   belt: Knots;
-  flank: { widest: number; tuckLow: number; tuckHigh: number; waist: number };
-  haunch: { front: number; rear: number; height: number };
-  crease: { height: Knots; depth: number; from: number; to: number };
+  haunch: { front: number; rear: number };
+  /** Height of the shoulder line. */
+  crease: Knots;
+  form: Form;
+  /** Cut-outs in the rear bumper that the tailpipes sit in: middle and size, m. There is one each side. */
+  bay: { x: number; y: number; w: number; h: number };
   arch: { size: number; lip: number; spread: number; lift: number };
   skirt: number;
   bonnet: { bulge: number; width: number };
@@ -49,8 +76,8 @@ export interface SedanDesign {
     roof: Knots; width: Knots;
     crown: number; lean: number; curve: number; round: number; fillet: number; bowFront: number; bowRear: number;
   };
-  /** Side windows: front corner, rear corner and the shape of the last pillar. */
-  windows: { from: number; to: number; pillar: number; tail: Pt[]; frame: number; trim: 'chrome' | 'black' };
+  /** Side windows: front corner, rear corner and the shape of the last pillar. A `post` in body colour parts them, leaning forward by `lean` for every metre up. */
+  windows: { from: number; to: number; pillar: number; tail: Pt[]; frame: number; trim: 'chrome' | 'black'; post?: { width: number; lean: number } };
   screen: { base: number; top: number; pillar: number };
   backlight: { base: number; top: number; pillar: number };
   openings: Opening[];
