@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { freshSave, SaveManager } from '../src/core/SaveManager';
+import type { VisualTuning } from '../src/core/types';
 
 const load = (patch: object) => new SaveManager({ getItem: () => JSON.stringify(patch), setItem: () => undefined, removeItem: () => undefined }).data;
 
@@ -19,6 +20,11 @@ describe('saves with values the game does not know', () => {
     expect(d.perf).toMatchObject({ engine: 3, turbo: 1, brakes: 0 });
     expect(d.visual).toMatchObject({ spoiler: 2, body: '#1f4fd8', neon: '', lowering: 1 });
     expect(d.owned).toEqual(['rim:1']);
+  });
+  it('keeps the parts of a save made before side skirts existed', () => {
+    const old = freshSave().setups.kaze as { visual: Partial<VisualTuning>; owned: string[] };
+    delete old.visual.skirts; old.visual.spoiler = 3; old.owned = ['spoiler:3'];
+    expect(load({ setups: { kaze: old } }).setups.kaze).toMatchObject({ visual: { spoiler: 3, skirts: 0 }, owned: ['spoiler:3'] });
   });
   it('drops broken records and leaves a healthy save alone', () => {
     expect(load({ records: { 'tokyo:lap': 80.5, 'touge:lap': 'fast', 'x:lap': null }, career: ['c1', 'c99', 3] })).toMatchObject({ records: { 'tokyo:lap': 80.5 }, career: ['c1'] });

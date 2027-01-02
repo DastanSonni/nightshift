@@ -27,7 +27,7 @@ export function tunedSpec(base: VehicleSpec, setup: CarSetup): VehicleSpec {
   s.nitroCapacity *= 1 + 0.2 * p.nitro;
   s.nitroPower *= 1 + 0.12 * p.nitro;
   // Body parts matter too: aero adds grip, a lower car rolls less but rides harder.
-  s.grip *= 1 + [0, 0.002, 0.005, 0.014][v.spoiler] + [0, 0.004, 0.01][v.frontBumper] + [0, 0.003, 0.009][v.rearBumper];
+  s.grip *= 1 + [0, 0.002, 0.005, 0.014, 0.003, 0.009, 0.014][v.spoiler] + [0, 0.004, 0.01, 0.005, 0.01][v.frontBumper] + [0, 0.003, 0.009, 0.004, 0.009][v.rearBumper] + [0, 0.001, 0.001, 0.002][v.skirts];
   s.enginePower *= 1 + [0, 0.006, 0.012, 0.016][v.exhaust];
   s.rideHeight -= (v.lowering - 0.3) * 0.045;
   s.suspensionStiffness *= 1 + (v.lowering - 0.3) * 0.14;

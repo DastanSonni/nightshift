@@ -1,8 +1,10 @@
 import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
-import type { BufferGeometry } from 'three';
+import type { BufferGeometry, Mesh } from 'three';
+import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
 import type { CarId } from '../src/core/types';
 import { CAR_ORDER, CARS } from '../src/data/cars';
+import { VISUAL_PARTS } from '../src/data/parts';
 import { sedanBody } from '../src/vehicle/sedan/cache';
 import { inside, outline } from '../src/vehicle/sedan/curves';
 import { DESIGNS } from '../src/vehicle/sedan/designs';
@@ -12,6 +14,12 @@ import { SedanSurface } from '../src/vehicle/sedan/surface';
 
 const count = (g: BufferGeometry) => (g.index?.count ?? g.getAttribute('position').count) / 3;
 const finite = (g: BufferGeometry) => g.getAttribute('position').array.every((v) => Number.isFinite(v));
+
+const at = (g: BufferGeometry, each: (x: number, y: number, z: number) => void) => { const p = g.getAttribute('position'); for (let i = 0; i < p.count; i++) each(p.getX(i), p.getY(i), p.getZ(i)); };
+const lampOf = (b: ReturnType<typeof sedanBody>, end: 'front' | 'rear') => {
+  const l = end === 'front' ? b.d.head : b.d.tailLamp, within = inside(outline(l.shape, 0.03)), { L } = b.surface;
+  return (x: number, y: number, z: number) => (end === 'front' ? z > -L * 0.22 : z < L * 0.22) ? 1 : within(...b.surface.toView({ from: end, angle: l.angle }, x, y, z));
+};
 
 describe('car bodies', () => {
   it('has a design for every car', () => { for (const id of CAR_ORDER) expect(DESIGNS[id], id).toBeDefined(); });
@@ -47,11 +55,6 @@ describe('fitted parts', () => {
       for (const e of [-1, 1]) expect(s.cast('rear', bay.x + (e * bay.w) / 2, bay.y).z, id).toBeGreaterThan(s.L / 2 - 0.25);
     }
   });
-  const at = (g: BufferGeometry, each: (x: number, y: number, z: number) => void) => { const p = g.getAttribute('position'); for (let i = 0; i < p.count; i++) each(p.getX(i), p.getY(i), p.getZ(i)); };
-  const lampOf = (b: ReturnType<typeof sedanBody>, end: 'front' | 'rear') => {
-    const l = end === 'front' ? b.d.head : b.d.tailLamp, within = inside(outline(l.shape, 0.03)), { L } = b.surface;
-    return (x: number, y: number, z: number) => (end === 'front' ? z > -L * 0.22 : z < L * 0.22) ? 1 : within(...b.surface.toView({ from: end, angle: l.angle }, x, y, z));
-  };
   it.each(CAR_ORDER)('%s: nothing is drawn or bolted over the lamps', (id) => {
     const b = sedanBody(id, CARS[id].dims, 'rival'), head = lampOf(b, 'front'), tail = lampOf(b, 'rear');
     let seams = 1, wing = 1;
@@ -80,10 +83,36 @@ describe('fitted parts', () => {
   });
 });
 
+const KIT = ['front3_paint', 'front3_dark', 'front4_dark', 'rear3_paint', 'rear3_dark', 'rear4_dark', 'skirts1_paint', 'skirts2_paint', 'skirts2_dark', 'skirts3_dark', 'spoiler4_paint', 'spoiler5_paint', 'spoiler5_dark', 'spoiler6_paint', 'spoiler6_dark'];
 describe('models from Blender', () => {
-  it.each([...CAR_ORDER.map((id) => [id, ['skin', 'gaps', 'handles', 'wing']] as [string, string[]]), ['wheels', [0, 1, 2, 3, 4].flatMap((i) => [`rim${i}`, `dark${i}`])] as [string, string[]]])('%s has every part', (name, parts) => {
+  it.each([...CAR_ORDER.map((id) => [id, ['skin', 'gaps', 'handles', 'wing', ...KIT]] as [string, string[]]), ['wheels', VISUAL_PARTS.find((p) => p.id === 'rim')!.options.flatMap((_, i) => [`rim${i}`, `dark${i}`])] as [string, string[]]])('%s has every part', (name, parts) => {
     const file = readFileSync(`public/models/${name}.glb`), { nodes } = JSON.parse(file.toString('utf8', 20, 20 + file.readUInt32LE(12))) as { nodes: { name: string }[] };
     expect(nodes.map((n) => n.name).sort()).toEqual([...parts].sort());
+  });
+  it('covers every option the shop sells beyond the drawn ones', () => {
+    const drawn = { rim: 9, spoiler: 3, frontBumper: 2, rearBumper: 2, skirts: 0, exhaust: 3 }, file = { spoiler: 'spoiler', frontBumper: 'front', rearBumper: 'rear', skirts: 'skirts', rim: '', exhaust: '' };
+    for (const { id, options } of VISUAL_PARTS) for (let i = drawn[id] + 1; i < options.length; i++) expect(KIT.some((k) => k.startsWith(`${file[id]}${i}_`)), `${id} ${i}`).toBe(true);
+  });
+  it.each(CAR_ORDER)('%s: the kit holds on to the body and clears the road, the tyres, the lamps and the tailpipes', async (id) => {
+    const file = readFileSync(`public/models/${id}.glb`), { scene } = await new GLTFLoader().parseAsync(file.buffer.slice(file.byteOffset, file.byteOffset + file.length) as ArrayBuffer, '');
+    const { dims } = CARS[id], b = sedanBody(id, dims, 'rival'), s = b.surface, { bay } = b.d, tail = inside(outline(b.d.tailLamp.shape, 0.03)), head = lampOf(b, 'front');
+    // Both halves of a part are bolted on together.
+    for (const name of new Set(KIT.map((k) => k.split('_')[0]))) {
+      let deepest = 1, low = 1, tyre = 1, lamp = 1, pipe = 1;
+      for (const k of KIT.filter((k) => k.startsWith(`${name}_`))) at((scene.getObjectByName(k) as Mesh).geometry, (x, y, z) => {
+        const f = s.field(x, y, z), wide = Math.abs(x);
+        deepest = Math.min(deepest, f); low = Math.min(low, y);
+        if (wide > s.W - 0.3) tyre = Math.min(tyre, Math.hypot(y - dims.wheelRadius, z - s.zf), Math.hypot(y - dims.wheelRadius, z - s.zr));
+        if (f > 0.005 && z < 0) lamp = Math.min(lamp, head(x, y, z));
+        // Seen from straight behind; a wing stands clear above.
+        if (f > 0.005 && z > s.L * 0.35) { if (name.startsWith('rear')) pipe = Math.min(pipe, Math.max(Math.abs(wide - bay.x) - bay.w / 2, Math.abs(y - bay.y) - bay.h / 2)); lamp = Math.min(lamp, tail(wide, y)); }
+      });
+      expect(deepest, `${name} touches the body`).toBeLessThan(-0.005);
+      expect(low, `${name} above the road`).toBeGreaterThan(0.06);
+      expect(tyre, `${name} clears the tyres`).toBeGreaterThan(dims.wheelRadius);
+      expect(lamp, `${name} clears the lamps`).toBeGreaterThan(0);
+      expect(pipe, `${name} clears the tailpipes`).toBeGreaterThan(0);
+    }
   });
 });
 

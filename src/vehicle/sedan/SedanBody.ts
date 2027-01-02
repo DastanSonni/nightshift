@@ -16,7 +16,9 @@ export interface SedanParts {
   stripes: BufferGeometry | null; amber: BufferGeometry | null;
 }
 /** A body finished in Blender, see `tools/cars`: shut lines are real gaps in `skin`, and the finer fittings come ready made. */
-export interface MadeBody { skin: BufferGeometry; gaps: BufferGeometry; handles: BufferGeometry; wing: BufferGeometry }
+export interface MadeBody { skin: BufferGeometry; gaps: BufferGeometry; handles: BufferGeometry; wing: BufferGeometry;
+  /** Tuning parts fitted in Blender, e.g. `skirts2_paint` and `skirts2_dark`. */
+  kit: Map<string, BufferGeometry> }
 type Bins = Record<Exclude<keyof SedanParts, 'paint' | 'stripes'>, BufferGeometry[]>;
 
 /** Depth of the cut-outs the tailpipes sit in, m. */
@@ -569,6 +571,12 @@ export class SedanBody {
       dark.push(place(plate, e * span, y - 0.02, z + 0.02), place(new BoxGeometry(0.014, y - deck(e * 0.42, z) + 0.02, 0.09), e * 0.42, (y + deck(e * 0.42, z)) / 2 - 0.012, z, 0.12));
     }
     return { paint: merge(list), dark: merge(dark) };
+  }
+
+  /** A tuning part that only exists in the Blender model; null without one. */
+  kit(name: string): { paint?: BufferGeometry; dark?: BufferGeometry } | null {
+    const [paint, dark] = ['paint', 'dark'].map((k) => this.made?.kit.get(`${name}_${k}`)?.clone());
+    return paint || dark ? { paint, dark } : null;
   }
 
   // --- What the tuning parts need -----------------------------------------------------------------

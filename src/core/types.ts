@@ -141,6 +141,7 @@ export interface VisualTuning {
   spoiler: number;
   frontBumper: number;
   rearBumper: number;
+  skirts: number;
   exhaust: number;
   /** 0..1, 1 is slammed. */
   lowering: number;

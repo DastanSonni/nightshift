@@ -16,14 +16,15 @@ export const PERF_PARTS: PartInfo[] = [
 /** Range of each gearing slider. */
 export const GEARING = { final: [0.8, 1.3], first: [0.75, 1.35], traction: [0, 1] } as const;
 
-export type VisualPart = 'rim' | 'spoiler' | 'frontBumper' | 'rearBumper' | 'exhaust';
+export type VisualPart = 'rim' | 'spoiler' | 'frontBumper' | 'rearBumper' | 'skirts' | 'exhaust';
 export interface VisualOptions { id: VisualPart; name: string; options: { name: string; price: number }[] }
 
 export const VISUAL_PARTS: VisualOptions[] = [
-  { id: 'rim', name: 'Rims', options: [{ name: 'Six spoke', price: 0 }, { name: 'Mesh', price: 1200 }, { name: 'Split five', price: 1800 }, { name: 'Turbofan', price: 2600 }, { name: 'Tri-blade', price: 3200 }] },
-  { id: 'spoiler', name: 'Spoiler', options: [{ name: 'None', price: 0 }, { name: 'Ducktail', price: 800 }, { name: 'Street wing', price: 1500 }, { name: 'GT wing', price: 3000 }] },
-  { id: 'frontBumper', name: 'Front bumper', options: [{ name: 'Stock', price: 0 }, { name: 'Street lip', price: 900 }, { name: 'Aero splitter', price: 2200 }] },
-  { id: 'rearBumper', name: 'Rear bumper', options: [{ name: 'Stock', price: 0 }, { name: 'Street valance', price: 900 }, { name: 'Race diffuser', price: 2200 }] },
+  { id: 'rim', name: 'Rims', options: [{ name: 'Six spoke', price: 0 }, { name: 'Mesh', price: 1200 }, { name: 'Split five', price: 1800 }, { name: 'Turbofan', price: 2600 }, { name: 'Tri-blade', price: 3200 }, { name: 'Ten spoke', price: 1500 }, { name: 'Y-spoke', price: 2200 }, { name: 'Deep dish', price: 2900 }, { name: 'Star', price: 2000 }, { name: 'Turbine', price: 3600 }] },
+  { id: 'spoiler', name: 'Spoiler', options: [{ name: 'None', price: 0 }, { name: 'Ducktail', price: 800 }, { name: 'Street wing', price: 1500 }, { name: 'GT wing', price: 3000 }, { name: 'High ducktail', price: 1200 }, { name: 'Double deck', price: 2400 }, { name: 'Swan neck', price: 4000 }] },
+  { id: 'frontBumper', name: 'Front bumper', options: [{ name: 'Stock', price: 0 }, { name: 'Street lip', price: 900 }, { name: 'Aero splitter', price: 2200 }, { name: 'Drift lip', price: 1500 }, { name: 'Race splitter', price: 2800 }] },
+  { id: 'rearBumper', name: 'Rear bumper', options: [{ name: 'Stock', price: 0 }, { name: 'Street valance', price: 900 }, { name: 'Race diffuser', price: 2200 }, { name: 'Drift skirt', price: 1500 }, { name: 'Wide diffuser', price: 2800 }] },
+  { id: 'skirts', name: 'Side skirts', options: [{ name: 'None', price: 0 }, { name: 'Street', price: 900 }, { name: 'Drift', price: 1400 }, { name: 'Carbon blades', price: 2400 }] },
   { id: 'exhaust', name: 'Exhaust', options: [{ name: 'Single', price: 0 }, { name: 'Twin', price: 700 }, { name: 'Quad', price: 1600 }, { name: 'Big bore', price: 2100 }] },
 ];
 
@@ -39,7 +40,7 @@ const STOCK: Record<CarId, [string, number, number, number]> = {
 
 export function defaultVisual(id: CarId): VisualTuning {
   const [rimColor, rim, spoiler, exhaust] = STOCK[id];
-  return { body: CARS[id].defaultColor, rimColor, rim, spoiler, frontBumper: 0, rearBumper: 0, exhaust, lowering: 0.3, tint: 0.5, neon: '' };
+  return { body: CARS[id].defaultColor, rimColor, rim, spoiler, frontBumper: 0, rearBumper: 0, skirts: 0, exhaust, lowering: 0.3, tint: 0.5, neon: '' };
 }
 
 export function defaultSetup(id: CarId): CarSetup {
